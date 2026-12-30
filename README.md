@@ -6,6 +6,12 @@ App Android local para organizar sua coleção de memes. Sem conta, sem nuvem, s
 
 Você tem 200 memes salvos no Downloads e não acha mais nenhum. O Meme Organizer resolve isso: você importa os memes, dá uma legenda e tags, e depois busca/filtra na hora. É como um gerenciador de arquivos, mas feito pra rir.
 
+## Screenshots
+
+| Adicionar meme | Seleção múltipla | Importar / Exportar |
+|---|---|---|
+| ![Adicionar meme](screenshots/add_meme.png) | ![Seleção múltipla](screenshots/add_meme_multi.png) | ![Importar/Exportar](screenshots/import_export.png) |
+
 ## Uso básico
 
 1. **Adicionar**: toque no botão "Adicionar" (canto inferior direito) e selecione uma ou várias imagens da galeria. Dê uma legenda e algumas tags.
@@ -14,6 +20,7 @@ Você tem 200 memes salvos no Downloads e não acha mais nenhum. O Meme Organize
 4. **Buscar**: toque na lupa e digite uma legenda ou tag.
 5. **Ordenar**: toque no ícone de ordenação e escolha: recentes, antigos, A→Z, ou **manual** (arrasta os memes com o dedo na ordem que quiser).
 6. **Reordenar tags**: na tela de Tags, toque no ícone de arrastar e mova as tags na ordem que preferir.
+7. **Exportar/Importar**: toque no ícone de setas na AppBar. Exporta um ZIP com tudo (imagens + metadados) e importa de volta em outro aparelho.
 
 ## Funcionalidades
 
@@ -23,13 +30,16 @@ Você tem 200 memes salvos no Downloads e não acha mais nenhum. O Meme Organize
 - Tags com reordenação drag-and-drop
 - Ordenação: data (asc/desc), legenda A→Z, manual (arrastar memes)
 - Tema claro/escuro
+- **Exportar acervo**: ZIP com imagens, `memes.json` e `tag_order.json`
+- **Importar acervo**: restaura memes, tags e ordem a partir do ZIP
 - Persistência 100% local (JSON + imagem no app)
 
 ## Tech
 
 - Flutter (Dart), MVVM com `ChangeNotifier`
-- `image_picker` + `share_plus`
+- `image_picker` + `share_plus` + `archive` + `file_picker`
 - Storage: `path_provider` (JSON + imagens na pasta do app)
+- compileSdk 36 (exigência do `file_picker`)
 
 ## Build
 
