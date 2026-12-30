@@ -6,6 +6,7 @@ import '../providers/meme_provider.dart';
 import 'add_meme_screen.dart';
 import 'detail_screen.dart';
 import 'help_screen.dart';
+import 'import_export_screen.dart';
 import 'tags_screen.dart';
 
 class FeedScreen extends StatefulWidget {
@@ -160,6 +161,16 @@ class _FeedScreenState extends State<FeedScreen> {
                     icon: const Icon(Icons.sort),
                     tooltip: 'Ordenar',
                     onPressed: () => _showSortMenu(),
+                  ),
+                if (!isManual)
+                  IconButton(
+                    icon: const Icon(Icons.swap_vert),
+                    tooltip: 'Importar / Exportar',
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const ImportExportScreen()),
+                    ),
                   ),
                 IconButton(
                   icon: const Icon(Icons.help_outline),

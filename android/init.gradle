@@ -1,0 +1,16 @@
+allprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty('android')) {
+            def androidExt = project.extensions.findByName('android')
+            if (androidExt != null) {
+                try {
+                    def method = androidExt.metaClass.getMetaMethod('setCompileSdk', Integer)
+                    if (method != null) {
+                        androidExt.compileSdk = 36
+                        logger.lifecycle("Forced compileSdk=36 for ${project.name}")
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+}

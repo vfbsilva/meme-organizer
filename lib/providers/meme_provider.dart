@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart' as uuid;
+import 'package:archive/archive.dart';
+import 'package:path/path.dart' as p;
 import '../models/meme.dart';
 
 enum SortMode { dateDesc, dateAsc, captionAZ, manual }
@@ -93,6 +96,100 @@ class MemeProvider extends ChangeNotifier {
       _applyManualOrder();
     }
     _persist();
+    notifyListeners();
+  }
+
+  String get exportPath => '${_dir.path}/memes_export.zip';
+
+  Future<String> exportArchive() async {
+    final outDir = Directory('${_dir.path}/meme_export_tmp');
+    if (outDir.existsSync()) outDir.deleteSync(recursive: true);
+    outDir.createSync(recursive: true);
+
+    final imgDir = Directory('${outDir.path}/images');
+    imgDir.createSync(recursive: true);
+
+    final exportData = <Map<String, dynamic>>[];
+    for (final meme in _memes) {
+      final srcFile = File(meme.imagePath);
+      final relPath = 'images/${p.basename(meme.imagePath)}';
+      if (srcFile.existsSync()) {
+        srcFile.copySync('${imgDir.path}/${p.basename(meme.imagePath)}');
+      }
+      exportData.add({
+        ...meme.toJson(),
+        'imagePath': relPath,
+      });
+    }
+    File('${outDir.path}/memes.json')
+        .writeAsStringSync(jsonEncode(exportData));
+    File('${outDir.path}/tag_order.json')
+        .writeAsStringSync(jsonEncode(_tagOrder));
+
+    final archive = Archive();
+    for (final f in outDir.listSync(recursive: true)) {
+      if (f is File) {
+        final rel = f.path.replaceFirst('${outDir.path}/', '');
+        final data = f.readAsBytesSync();
+        final af = ArchiveFile(rel, data.length, data);
+        archive.addFile(af);
+      }
+    }
+    final encoded = ZipEncoder().encode(archive);
+    if (encoded != null) {
+      File(exportPath).writeAsBytesSync(encoded);
+    }
+    outDir.deleteSync(recursive: true);
+    return exportPath;
+  }
+
+  Future<void> importArchive(String zipPath) async {
+    final zip = ZipDecoder().decodeBytes(File(zipPath).readAsBytesSync());
+    final tmpDir = Directory('${_dir.path}/meme_import_tmp');
+    if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+    tmpDir.createSync(recursive: true);
+
+    for (final file in zip) {
+      final filePath = '${tmpDir.path}/${file.name}';
+      if (file.isFile) {
+        final parentDir = Directory(p.dirname(filePath));
+        if (!parentDir.existsSync()) parentDir.createSync(recursive: true);
+        final content = file.content;
+        if (content is List<int>) {
+          File(filePath).writeAsBytesSync(content);
+        }
+      }
+    }
+
+    final memesFile = File('${tmpDir.path}/memes.json');
+    if (!memesFile.existsSync()) {
+      tmpDir.deleteSync(recursive: true);
+      throw Exception('Arquivo memes.json não encontrado no zip');
+    }
+    final list = (jsonDecode(memesFile.readAsStringSync()) as List)
+        .map((m) => m as Map<String, dynamic>)
+        .toList();
+
+    for (final item in list) {
+      final imgRel = item['imagePath'] as String? ?? '';
+      final imgFile = File('${tmpDir.path}/$imgRel');
+      if (imgFile.existsSync()) {
+        final newName = 'img_${item['id'] as String}';
+        imgFile.copySync('${_dir.path}/$newName');
+        item['imagePath'] = '${_dir.path}/$newName';
+      }
+      _memes.add(Meme.fromJson(item));
+    }
+
+    final tagOrderFile = File('${tmpDir.path}/tag_order.json');
+    if (tagOrderFile.existsSync()) {
+      _tagOrder = (jsonDecode(tagOrderFile.readAsStringSync()) as List)
+          .map((e) => e as String)
+          .toList();
+    }
+
+    _persist();
+    tmpDir.deleteSync(recursive: true);
     notifyListeners();
   }
 
