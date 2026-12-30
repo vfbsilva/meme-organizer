@@ -1,3 +1,43 @@
-# meme_organizer
+# Meme Organizer
 
-A new Flutter project.
+App Android local para organizar sua coleção de memes. Sem conta, sem nuvem, sem internet — tudo fica no seu celular.
+
+## A ideia
+
+Você tem 200 memes salvos no Downloads e não acha mais nenhum. O Meme Organizer resolve isso: você importa os memes, dá uma legenda e tags, e depois busca/filtra na hora. É como um gerenciador de arquivos, mas feito pra rir.
+
+## Uso básico
+
+1. **Adicionar**: toque no botão "Adicionar" (canto inferior direito) e selecione uma ou várias imagens da galeria. Dê uma legenda e algumas tags.
+2. **Navegar**: o feed mostra tudo em grid. Toque num meme pra ver em tela cheia, favoritar, compartilhar ou editar.
+3. **Filtrar**: toque em "Tags" (ícone de pasta) e escolha uma tag pra filtrar o feed. Toque de novo pra desmarcar.
+4. **Buscar**: toque na lupa e digite uma legenda ou tag.
+5. **Ordenar**: toque no ícone de ordenação e escolha: recentes, antigos, A→Z, ou **manual** (arrasta os memes com o dedo na ordem que quiser).
+6. **Reordenar tags**: na tela de Tags, toque no ícone de arrastar e mova as tags na ordem que preferir.
+
+## Funcionalidades
+
+- Feed em grid (2 colunas) com busca e filtro por tag
+- Adicionar múltiplas imagens de uma vez (mesma legenda/tags)
+- Detalhe: zoom, favoritar, editar, excluir, compartilhar
+- Tags com reordenação drag-and-drop
+- Ordenação: data (asc/desc), legenda A→Z, manual (arrastar memes)
+- Tema claro/escuro
+- Persistência 100% local (JSON + imagem no app)
+
+## Tech
+
+- Flutter (Dart), MVVM com `ChangeNotifier`
+- `image_picker` + `share_plus`
+- Storage: `path_provider` (JSON + imagens na pasta do app)
+
+## Build
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+export ANDROID_HOME=$HOME/android-sdk
+export PATH=$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH
+
+flutter build apk --release
+# APK: build/app/outputs/flutter-apk/app-release.apk
+```
