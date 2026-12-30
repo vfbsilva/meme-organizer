@@ -551,4 +551,27 @@ class MemeProvider extends ChangeNotifier {
     _persist();
     notifyListeners();
   }
+
+  /// Remove a tag from ALL memes (not just selected).
+  void removeTagFromAll(String tag) {
+    for (var i = 0; i < _memes.length; i++) {
+      if (_memes[i].tags.contains(tag)) {
+        final newTags = List<String>.from(_memes[i].tags)..remove(tag);
+        _memes[i] = _memes[i].copyWith(tags: newTags);
+      }
+    }
+    // Also remove from active filter if it's there
+    _activeTags.remove(tag);
+    _persist();
+    notifyListeners();
+  }
+
+  /// Count how many memes have a given tag.
+  int countMemesWithTag(String tag) {
+    int count = 0;
+    for (final m in _memes) {
+      if (m.tags.contains(tag)) count++;
+    }
+    return count;
+  }
 }

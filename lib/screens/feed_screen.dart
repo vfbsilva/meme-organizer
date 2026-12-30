@@ -249,31 +249,92 @@ class _FeedScreenState extends State<FeedScreen> {
     final provider = context.watch<MemeProvider>();
     final tags = provider.activeTags;
     if (tags.isEmpty) return const SizedBox.shrink();
-    return Container(
-      margin: const EdgeInsets.only(right: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(
-              'Filtrando: ${tags.join(', ')}',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onPrimaryContainer,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-              maxLines: 1,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Individual removable chips for each active tag
+        ...tags.map((t) {
+          final count = provider.countMemesWithTag(t);
+          return Container(
+            margin: const EdgeInsets.only(right: 4),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(12),
             ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Text(
+                    t,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color:
+                              Theme.of(context).colorScheme.onPrimaryContainer,
+                        ),
+                  ),
+                ),
+                // Remove from filter (toggle off)
+                IconButton(
+                  icon: const Icon(Icons.close, size: 14),
+                  tooltip: 'Remover filtro',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => provider.toggleTag(t),
+                ),
+                // Delete tag entirely from all memes
+                IconButton(
+                  icon: const Icon(Icons.label_off, size: 14),
+                  tooltip: 'Excluir tag "$t" de todos os memes ($count memes)',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _confirmDeleteTag(context, provider, t),
+                ),
+              ],
+            ),
+          );
+        }),
+        // Clear all
+        IconButton(
+          icon: const Icon(Icons.clear_all, size: 16),
+          tooltip: 'Limpar todos os filtros',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => provider.clearTags(),
+        ),
+      ],
+    );
+  }
+
+  void _confirmDeleteTag(
+      BuildContext context, MemeProvider provider, String tag) {
+    final count = provider.countMemesWithTag(tag);
+    showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('Excluir tag'),
+        content: Text(
+          'Excluir a tag "$tag" de todos os memes?\n\n'
+          '$count meme(s) têm esta tag. '
+          'Esta ação remove a tag de todos eles.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('Cancelar'),
           ),
-          IconButton(
-            icon: const Icon(Icons.close, size: 16),
-            tooltip: 'Limpar filtro',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => provider.clearTags(),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () {
+              provider.removeTagFromAll(tag);
+              Navigator.pop(dctx, true);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Tag "$tag" excluída de $count memes'),
+                    duration: const Duration(seconds: 3),
+                  ),
+                );
+              }
+            },
+            child: const Text('Excluir tag'),
           ),
         ],
       ),

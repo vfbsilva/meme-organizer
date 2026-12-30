@@ -65,6 +65,14 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - **Reordenar**: ícone de arrastar → modo drag-and-drop com `ReorderableListView`
 - Ordem personalizada persistida em `tag_order.json`
 - Ícone para limpar todos os filtros ativos
+- **Chips de filtro no feed**: quando há tags ativas, cada tag aparece como chip individual no appbar
+  - `X` → remove a tag do filtro (toggle off)
+  - `label_off` → exclui a tag de TODOS os memes (com confirmação)
+  - `clear_all` → limpa todos os filtros
+- **Remover tag de meme individual** (tela de detalhes):
+  - Cada tag aparece como `ActionChip` com ícone `label`
+  - Tocar → alterna filtro (como antes)
+  - `X` no chip → remove a tag deste meme (com confirmação)
 
 ### Favoritos
 - Toggle via tela de detalhes (coração)

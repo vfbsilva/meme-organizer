@@ -99,13 +99,13 @@ class _DetailScreenState extends State<DetailScreen> {
                     spacing: 6,
                     runSpacing: 6,
                     children: meme.tags.map((t) {
-                      return ActionChip(
+                      return InputChip(
                         label: Text(t),
+                        avatar: const Icon(Icons.label, size: 16),
                         backgroundColor:
                             provider.isTagActive(t) ? colorScheme.primary : null,
-                        onPressed: () {
-                          provider.toggleTag(t);
-                        },
+                        onDeleted: () => _confirmRemoveTagFromMeme(
+                            context, provider, meme, t),
                       );
                     }).toList(),
                   ),
@@ -169,6 +169,32 @@ class _DetailScreenState extends State<DetailScreen> {
               Navigator.pop(ctx);
             },
             child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmRemoveTagFromMeme(
+      BuildContext context, MemeProvider provider, Meme meme, String tag) {
+    showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('Remover tag'),
+        content: Text('Remover a tag "$tag" deste meme?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () {
+              final newTags = List<String>.from(meme.tags)..remove(tag);
+              provider.updateMeme(meme.id, tags: newTags);
+              Navigator.pop(dctx, true);
+            },
+            child: const Text('Remover'),
           ),
         ],
       ),
