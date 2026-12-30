@@ -1,0 +1,53 @@
+# Meme Organizer — Histórico do Projeto
+
+## 9494c5e — dark mode auto (3 estados), ícone personalizado, 28 testes unitários
+- **Dark mode automático**: ciclo system → dark → light → system, default `ThemeMode.system`
+- Ícone dinâmico no appbar: `palette` (system), `dark_mode` (dark), `light_mode` (light)
+- Persistência em `theme_mode.json`
+- **Ícone do app**: PIL 512px → 5 densidades mipmaps (mdpi, hdpi, xhdpi, xxhdpi, xxxhdpi)
+- **Testes unitários**: 28 testes (5 model + 23 provider), todos passando
+  - Model: roundtrip JSON, defaults, copyWith, UTC timezone
+  - Provider: CRUD, multi-select (delete, favoritar em lote), tags (add/remove/filter/AND/count), theme mode (default/ciclo/persistência), search (caption + tags)
+- **Bug fixes no provider (race conditions reveladas pelos testes)**:
+  - `deleteMeme`, `deleteSelected`, `removeTagFromAll`, `toggleFavorite`, `toggleFavoriteSelected` → `Future` + `await _persist()`
+  - `toggleThemeMode()` agora chama `_persistTheme()`
+  - `_themeMode` default: `light` → `system`
+  - `_persist()` cria o diretório se não existir
+  - `init({String? appDirPath})` aceita diretório customizado para isolar testes de `path_provider`
+  - Extraído `_updateMemeSync` para `toggleFavorite` atualizar em memória antes de persistir
+- `requisitos.md` atualizado (seção tema + seção testes)
+
+## d2d10c9 — remover tag de meme individual + excluir tag inteira no filtro
+- Chips de tag na tela de detalhes: `X` remove a tag daquele meme (com confirmação)
+- Chip de filtro no feed: `label_off` exclui a tag de TODOS os memes (com confirmação)
+- `removeTagFromAll()` no provider
+
+## f482894 — dupla confirmação no delete em lote
+- 2 dialogs antes de excluir em lote
+- Update requisitos
+
+## 56b52aa — multi-seleção no feed
+- Checkbox circular no card
+- Barra de ações em lote (selecionar todos, tag em lote, favoritar, excluir)
+- FAB some quando há seleção
+
+## 15aff7a — 13 melhorias
+- Thumbnails 400px (geradas automaticamente via `image` package)
+- Delete com undo (snackbar 5s)
+- Multi-tag filter (chips no appbar)
+- Long press com bottom sheet de ações
+- Drag fix (reordenação manual)
+
+## c17b234 — dark mode fix, tags clicáveis, export/import
+- Tags clicáveis no feed filtram o feed
+- Exportar/importar acervo em ZIP (archive + file_picker)
+- Tela de estatísticas (memes, tags, favoritos, tamanho MB)
+
+## b3f1892 — screenshots + decisões de projeto
+
+## 760718b — exportar/importar acervo em ZIP
+
+## 0476b19 — README inicial
+
+## 0e46edd — app completo (base)
+- Feed grid 2 colunas, add múltiplas imagens, tags reordenáveis, ordenação manual
