@@ -23,6 +23,16 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
   - Ao concluir: "Ordem salva!" e **mantém a ordem manual** (não volta pra data)
   - Ordem persistida no JSON (`manualOrder` em cada meme)
 - **Thumbnails**: cards usam imagem 400px (gerada automaticamente via `image` package), fallback pra original se não existir
+- **Multi-seleção**: checkbox circular no canto inferior direito de cada card
+  - Tap no checkbox (ou no card, quando já tem seleção ativa) alterna seleção
+  - Card selecionado ganha borda primária + elevation 4
+  - **Barra de ações** (primaryContainer) aparece no topo quando há seleção:
+    - Selecionar todos / Desmarcar todos
+    - Adicionar tag em lote (dialog)
+    - Favoritar/Desfavoritar todos
+    - **Excluir com dupla confirmação** (2 dialogs) + Desfazer no snackbar
+    - Limpar seleção (X)
+  - FAB some quando há seleção ativa
 
 ### Adicionar meme
 - Seleção de imagem da galeria (múltiplas) ou câmera (1 por vez)
@@ -72,7 +82,11 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Disponível no detalhes e no long press do feed
 
 ### Excluir
-- **Sem confirm** — exclui direto com "Desfazer" no snackbar (5s)
+- **Excluir individual** (detalhes, long press): exclui direto com "Desfazer" no snackbar (5s)
+- **Excluir em lote** (multi-seleção): **dupla confirmação** — 2 dialogs antes de excluir
+  - 1º: "Excluir N memes selecionados?" → Cancelar / Excluir
+  - 2º: "Tem certeza? Essa ação não pode ser desfeita." → Voltar / Excluir definitivamente
+  - Após confirmação: excluir + "Desfazer" no snackbar (5s)
 - Apaga também o arquivo de imagem e thumbnail
 - "Desfazer" restaura o meme (a imagem precisa ter sido mantida)
 

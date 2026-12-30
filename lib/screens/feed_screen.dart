@@ -496,13 +496,63 @@ class _FeedScreenState extends State<FeedScreen> {
                 color: colorScheme.onPrimaryContainer,
                 onPressed: provider.toggleFavoriteSelected,
               ),
-              // Delete
+              // Delete (double confirmation)
               IconButton(
                 icon:
                     const Icon(Icons.delete_outline, size: 20,
                         color: Colors.red),
                 tooltip: 'Excluir',
-                onPressed: () {
+                onPressed: () async {
+                  final count = provider.selectedCount;
+                  final confirm1 = await showDialog<bool>(
+                    context: context,
+                    builder: (dctx) => AlertDialog(
+                      title: const Text('Excluir memes'),
+                      content: Text(
+                        count == 1
+                            ? 'Excluir 1 meme selecionado?'
+                            : 'Excluir $count memes selecionados?',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dctx, false),
+                          child: const Text('Cancelar'),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                              backgroundColor: Colors.red),
+                          onPressed: () => Navigator.pop(dctx, true),
+                          child: const Text('Excluir'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirm1 != true) return;
+
+                  final confirm2 = await showDialog<bool>(
+                    context: context,
+                    builder: (dctx) => AlertDialog(
+                      title: const Text('Confirmar exclusão'),
+                      content: Text(
+                        'Tem certeza? Essa ação não pode ser desfeita. '
+                        'Serão excluídos ${count} meme(s) e suas imagens.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dctx, false),
+                          child: const Text('Voltar'),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                              backgroundColor: Colors.red),
+                          onPressed: () => Navigator.pop(dctx, true),
+                          child: const Text('Excluir definitivamente'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (confirm2 != true) return;
+
                   final deleted = provider.deleteSelected();
                   if (deleted.isNotEmpty && mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
