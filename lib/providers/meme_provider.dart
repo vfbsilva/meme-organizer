@@ -381,6 +381,8 @@ class MemeProvider extends ChangeNotifier {
         _generateThumbnail(m.imagePath, m.id);
       }
     }
+    // Auto reclassify: drop memes-importados + apply theme tags from OCR
+    reclassifyAll();
     notifyListeners();
   }
 
