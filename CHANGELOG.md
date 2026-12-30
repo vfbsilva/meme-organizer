@@ -1,6 +1,6 @@
 # Meme Organizer — Histórico do Projeto
 
-## (novo) — Lixeira, Duplicados, OCR local e Smart Folders
+## b8c1fe6 — Lixeira, Duplicados, OCR local e Smart Folders
 - **Lixeira (soft delete)**: excluir agora move o arquivo para `memes/.trash/` e
   marca `deletedAt` no registro. `moveToTrash` / `restoreMeme` / `deletePermanently`
   / `emptyTrash`. Tela dedicada (restaurar, excluir de vez, esvaziar) + auto-purge
