@@ -27,6 +27,56 @@ class _FeedScreenState extends State<FeedScreen> {
     super.dispose();
   }
 
+  Future<void> _promptBatchTag(
+      BuildContext ctx, MemeProvider provider,
+      {required String mode}) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: ctx,
+      builder: (dctx) => AlertDialog(
+        title: Text(mode == 'add' ? 'Adicionar tag' : 'Remover tag'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Nome da tag',
+            hintText: 'ex: reddit, whatsapp, import',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dctx, true),
+            child: Text(mode == 'add' ? 'Adicionar' : 'Remover'),
+          ),
+        ],
+      ),
+    );
+    final tag = (ctrl.text).trim().toLowerCase();
+    ctrl.dispose();
+    if (ok == true && tag.isNotEmpty) {
+      if (mode == 'add') {
+        provider.addTagToSelected(tag);
+      } else {
+        provider.removeTagFromSelected(tag);
+      }
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              mode == 'add'
+                  ? 'Tag "$tag" adicionada a ${provider.selectedCount} memes'
+                  : 'Tag "$tag" removida'),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
   void _openSearch() {
     setState(() => _showSearch = true);
   }
@@ -267,8 +317,10 @@ class _FeedScreenState extends State<FeedScreen> {
               title: isManual
                   ? const Text('Arraste para reordenar',
                       style: TextStyle(fontWeight: FontWeight.bold))
-                  : const Text('🗿 Meme Organizer',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  : provider.hasSelection
+                      ? Text('Seleção: ${provider.selectedCount}')
+                      : const Text('🗿 Meme Organizer',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
               leading: isManual
                   ? IconButton(
                       icon: const Icon(Icons.close),
@@ -329,50 +381,160 @@ class _FeedScreenState extends State<FeedScreen> {
                 ),
               ],
             ),
-      body: memes.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.sentiment_dissatisfied,
-                      size: 64, color: Colors.grey),
-                  const SizedBox(height: 16),
-                  Text(
-                    _showSearch || provider.searchQuery.isNotEmpty
-                        ? 'Nenhum meme encontrado'
-                        : 'Nenhum meme ainda',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  if (_showSearch || provider.searchQuery.isNotEmpty)
-                    Text(
-                      'Tente outra busca',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                          color: Colors.grey),
+      body: Column(
+        children: [
+          if (provider.hasSelection && !isManual)
+            _buildSelectionBar(provider),
+          Expanded(
+            child: memes.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.sentiment_dissatisfied,
+                            size: 64, color: Colors.grey),
+                        const SizedBox(height: 16),
+                        Text(
+                          _showSearch || provider.searchQuery.isNotEmpty
+                              ? 'Nenhum meme encontrado'
+                              : 'Nenhum meme ainda',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        if (_showSearch || provider.searchQuery.isNotEmpty)
+                          Text(
+                            'Tente outra busca',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                                color: Colors.grey),
+                          ),
+                      ],
                     ),
-                ],
-              ),
-            )
-          : isManual
-              ? _buildReorderableList(memes, provider)
-              : GridView.builder(
-                  padding: const EdgeInsets.all(8),
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    childAspectRatio: 0.75,
-                    crossAxisSpacing: 8,
-                    mainAxisSpacing: 8,
-                  ),
-                  itemCount: memes.length,
-                  itemBuilder: (context, i) => _MemeCard(meme: memes[i]),
-                ),
-      floatingActionButton: isManual ? null : FloatingActionButton.extended(
+                  )
+                : isManual
+                    ? _buildReorderableList(memes, provider)
+                    : GridView.builder(
+                        padding: const EdgeInsets.all(8),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          childAspectRatio: 0.75,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                        ),
+                        itemCount: memes.length,
+                        itemBuilder: (context, i) =>
+                            _MemeCard(meme: memes[i]),
+                      ),
+          ),
+        ],
+      ),
+      floatingActionButton: (isManual || provider.hasSelection)
+          ? null
+          : FloatingActionButton.extended(
         onPressed: () => Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const AddMemeScreen()),
         ),
         icon: const Icon(Icons.add_photo_alternate),
         label: const Text('Adicionar'),
+      ),
+    );
+  }
+
+  /// Selection action bar shown when one or more memes are selected
+  Widget _buildSelectionBar(MemeProvider provider) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: colorScheme.primaryContainer,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 52,
+          child: Row(
+            children: [
+              // Select all / deselect all
+              IconButton(
+                icon: Icon(
+                  provider.selectedCount >= provider.filtered.length
+                      ? Icons.deselect
+                      : Icons.select_all,
+                  size: 20,
+                ),
+                tooltip: provider.selectedCount >= provider.filtered.length
+                    ? 'Desmarcar todos'
+                    : 'Selecionar todos',
+                color: colorScheme.onPrimaryContainer,
+                onPressed: () {
+                  if (provider.selectedCount >= provider.filtered.length) {
+                    provider.clearSelection();
+                  } else {
+                    provider.selectAllVisible(provider.filtered);
+                  }
+                },
+              ),
+              Expanded(
+                child: Text(
+                  '${provider.selectedCount} selecionado${provider.selectedCount == 1 ? '' : 's'}',
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(color: colorScheme.onPrimaryContainer),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              // Add tag
+              IconButton(
+                icon: const Icon(Icons.label_outline, size: 20),
+                tooltip: 'Adicionar tag',
+                color: colorScheme.onPrimaryContainer,
+                onPressed: () =>
+                    _promptBatchTag(context, provider, mode: 'add'),
+              ),
+              // Favorite
+              IconButton(
+                icon: const Icon(Icons.favorite_border, size: 20),
+                tooltip: 'Favoritar',
+                color: colorScheme.onPrimaryContainer,
+                onPressed: provider.toggleFavoriteSelected,
+              ),
+              // Delete
+              IconButton(
+                icon:
+                    const Icon(Icons.delete_outline, size: 20,
+                        color: Colors.red),
+                tooltip: 'Excluir',
+                onPressed: () {
+                  final deleted = provider.deleteSelected();
+                  if (deleted.isNotEmpty && mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                            deleted.length == 1
+                                ? '1 meme excluído'
+                                : '${deleted.length} memes excluídos'),
+                        duration: const Duration(seconds: 5),
+                        action: SnackBarAction(
+                          label: 'Desfazer',
+                          onPressed: () {
+                            for (final m in deleted) {
+                              provider.restoreMeme(m);
+                            }
+                          },
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+              // Clear
+              IconButton(
+                icon: const Icon(Icons.close, size: 20),
+                tooltip: 'Limpar seleção',
+                color: colorScheme.onPrimaryContainer,
+                onPressed: provider.clearSelection,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -479,15 +641,27 @@ class _MemeCard extends StatelessWidget {
     final imagePath =
         thumbFile.existsSync() ? meme.thumbPath : meme.imagePath;
 
+    final isSelected = provider.isSelected(meme.id);
+
     return Card(
       clipBehavior: Clip.antiAlias,
-      elevation: 2,
+      elevation: isSelected ? 4 : 2,
+      shape: isSelected
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: colorScheme.primary, width: 2),
+            )
+          : null,
       child: InkWell(
         onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => DetailScreen(memeId: meme.id)),
-          );
+          if (provider.hasSelection) {
+            provider.toggleSelection(meme.id);
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => DetailScreen(memeId: meme.id)),
+            );
+          }
         },
         onLongPress: () {
           (context.findAncestorStateOfType<_FeedScreenState>())?._showMemeActions(
@@ -523,6 +697,36 @@ class _MemeCard extends StatelessWidget {
                             color: Colors.red, size: 18),
                       ),
                     ),
+                  // Selection checkbox — bottom right corner
+                  Positioned(
+                    bottom: 6,
+                    right: 6,
+                    child: GestureDetector(
+                      onTap: () => provider.toggleSelection(meme.id),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? colorScheme.primary
+                              : Colors.black38,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Icon(
+                          isSelected
+                              ? Icons.check
+                              : Icons.add_circle_outline,
+                          size: 18,
+                          color: isSelected
+                              ? colorScheme.onPrimary
+                              : Colors.white70,
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

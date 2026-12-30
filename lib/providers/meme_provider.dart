@@ -23,8 +23,12 @@ class MemeProvider extends ChangeNotifier {
   SortMode _sortMode = SortMode.dateDesc;
   List<String> _tagOrder = [];
   ThemeMode _themeMode = ThemeMode.light;
+  final Set<String> _selectedIds = {};
 
   List<Meme> get memes => _memes;
+  Set<String> get selectedIds => Set.unmodifiable(_selectedIds);
+  int get selectedCount => _selectedIds.length;
+  bool get hasSelection => _selectedIds.isNotEmpty;
   String get searchQuery => _searchQuery;
   Set<String> get activeTags => Set.unmodifiable(_activeTags);
   String? get activeTag => _activeTags.length == 1 ? _activeTags.first : null;
@@ -465,4 +469,86 @@ class MemeProvider extends ChangeNotifier {
   }
 
   bool isTagActive(String tag) => _activeTags.contains(tag);
+
+  // ── Selection (multi-select) ─────────────────────────────────────────
+  bool isSelected(String id) => _selectedIds.contains(id);
+
+  void toggleSelection(String id) {
+    if (_selectedIds.contains(id)) {
+      _selectedIds.remove(id);
+    } else {
+      _selectedIds.add(id);
+    }
+    notifyListeners();
+  }
+
+  void clearSelection() {
+    if (_selectedIds.isEmpty) return;
+    _selectedIds.clear();
+    notifyListeners();
+  }
+
+  void selectAllVisible(List<Meme> visible) {
+    _selectedIds.clear();
+    _selectedIds.addAll(visible.map((m) => m.id));
+    notifyListeners();
+  }
+
+  /// Delete all selected memes; returns them for undo.
+  List<Meme> deleteSelected() {
+    final doomed =
+        _memes.where((m) => _selectedIds.contains(m.id)).toList();
+    for (final meme in doomed) {
+      final file = File(meme.imagePath);
+      if (file.existsSync()) file.deleteSync();
+      final thumb = File(meme.thumbPath);
+      if (thumb.existsSync()) thumb.deleteSync();
+      _memes.removeWhere((m) => m.id == meme.id);
+    }
+    _selectedIds.clear();
+    _persist();
+    notifyListeners();
+    return doomed;
+  }
+
+  /// Toggle favorite on all selected memes.
+  void toggleFavoriteSelected() {
+    if (_selectedIds.isEmpty) return;
+    final anyNotFav = _memes
+        .any((m) => _selectedIds.contains(m.id) && !m.favorite);
+    for (var i = 0; i < _memes.length; i++) {
+      if (_selectedIds.contains(_memes[i].id)) {
+        _memes[i] = _memes[i].copyWith(favorite: anyNotFav);
+      }
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  /// Add a tag to all selected memes.
+  void addTagToSelected(String tag) {
+    if (_selectedIds.isEmpty) return;
+    for (var i = 0; i < _memes.length; i++) {
+      if (_selectedIds.contains(_memes[i].id) &&
+          !_memes[i].tags.contains(tag)) {
+        _memes[i] = _memes[i].copyWith(tags: [..._memes[i].tags, tag]);
+      }
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  /// Remove a tag from all selected memes.
+  void removeTagFromSelected(String tag) {
+    if (_selectedIds.isEmpty) return;
+    for (var i = 0; i < _memes.length; i++) {
+      if (_selectedIds.contains(_memes[i].id) &&
+          _memes[i].tags.contains(tag)) {
+        final newTags = List<String>.from(_memes[i].tags)..remove(tag);
+        _memes[i] = _memes[i].copyWith(tags: newTags);
+      }
+    }
+    _persist();
+    notifyListeners();
+  }
 }
