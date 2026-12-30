@@ -10,6 +10,14 @@ class Meme {
   final bool favorite;
   final int? manualOrder;
 
+  /// Text recognized from the image (OCR). Set automatically on import.
+  final String ocrText;
+
+  /// Set when the meme is moved to the trash (soft delete).
+  /// When non-null the meme is in the trash; the image file is
+  /// relocated under `.trash/` with the same basename.
+  final DateTime? deletedAt;
+
   /// Path to the 400px thumbnail (derived from imagePath)
   String get thumbPath {
     final dir = p.dirname(imagePath);
@@ -21,6 +29,9 @@ class Meme {
     return '$thumbDir/${id}_400.$safeExt';
   }
 
+  /// True if the meme is in the trash (soft-deleted).
+  bool get isTrashed => deletedAt != null;
+
   const Meme({
     required this.id,
     required this.imagePath,
@@ -29,6 +40,8 @@ class Meme {
     required this.createdAt,
     this.favorite = false,
     this.manualOrder,
+    this.ocrText = '',
+    this.deletedAt,
   });
 
   Map<String, dynamic> toJson() => {
@@ -39,6 +52,8 @@ class Meme {
         'createdAt': createdAt.toIso8601String(),
         'favorite': favorite,
         'manualOrder': manualOrder,
+        'ocrText': ocrText,
+        'deletedAt': deletedAt?.toIso8601String(),
       };
 
   factory Meme.fromJson(Map<String, dynamic> json) => Meme(
@@ -52,6 +67,10 @@ class Meme {
         createdAt: DateTime.parse(json['createdAt'] as String),
         favorite: json['favorite'] as bool? ?? false,
         manualOrder: json['manualOrder'] as int?,
+        ocrText: json['ocrText'] as String? ?? '',
+        deletedAt: json['deletedAt'] == null
+            ? null
+            : DateTime.parse(json['deletedAt'] as String),
       );
 
   Meme copyWith({
@@ -59,6 +78,9 @@ class Meme {
     List<String>? tags,
     bool? favorite,
     int? manualOrder,
+    String? ocrText,
+    DateTime? deletedAt,
+    bool clearDeletedAt = false,
   }) =>
       Meme(
         id: id,
@@ -68,6 +90,8 @@ class Meme {
         createdAt: createdAt,
         favorite: favorite ?? this.favorite,
         manualOrder: manualOrder ?? this.manualOrder,
+        ocrText: ocrText ?? this.ocrText,
+        deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
       );
 
   static String encodeList(List<Meme> memes) =>

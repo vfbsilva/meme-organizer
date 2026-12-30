@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meme_organizer/models/meme.dart';
+import 'package:meme_organizer/models/smart_folder.dart';
 
 void main() {
   group('Meme model', () {
@@ -104,6 +105,83 @@ void main() {
     test('decodeList com null/empty retorna lista vazia', () {
       expect(Meme.decodeList(null), isEmpty);
       expect(Meme.decodeList(''), isEmpty);
+    });
+
+    test('ocrText e deletedAt roundtrip', () {
+      final meme = Meme(
+        id: 'ocr1',
+        imagePath: '/a.png',
+        caption: 'com texto',
+        tags: [],
+        createdAt: DateTime(2024, 3, 1),
+        ocrText: 'texto reconhecido pelo mlkit',
+      );
+      expect(meme.isTrashed, isFalse);
+      expect(meme.deletedAt, isNull);
+
+      final out = Meme.decodeList(Meme.encodeList([meme])).single;
+      expect(out.ocrText, 'texto reconhecido pelo mlkit');
+      expect(out.deletedAt, isNull);
+
+      final trashed = meme.copyWith(deletedAt: DateTime(2024, 3, 2));
+      expect(trashed.isTrashed, isTrue);
+      expect(trashed.deletedAt, DateTime(2024, 3, 2));
+      final restored = trashed.copyWith(clearDeletedAt: true);
+      expect(restored.isTrashed, isFalse);
+      expect(restored.deletedAt, isNull);
+    });
+
+    test('isTrashed reflete deletedAt', () {
+      final clean = Meme(id: 'c', imagePath: '/c.png',
+          createdAt: DateTime(2024));
+      expect(clean.isTrashed, isFalse);
+      final trashed = clean.copyWith(deletedAt: DateTime(2024, 1, 15));
+      expect(trashed.isTrashed, isTrue);
+    });
+  });
+
+  group('SmartFolder model', () {
+    test('matches usa AND (todas as tags precisam estar)', () {
+      final folder = SmartFolder(
+        id: 'f1',
+        name: 'CD+TI',
+        tags: ['cd', 'ti'],
+        createdAt: DateTime(2024),
+      );
+      expect(folder.matches(memeTags: ['cd', 'ti']), isTrue);
+      expect(folder.matches(memeTags: ['cd', 'ti', 'extra']), isTrue);
+      expect(folder.matches(memeTags: ['cd']), isFalse);
+      expect(folder.matches(memeTags: []), isFalse);
+    });
+
+    test('matches com tags vazias casa com tudo', () {
+      final folder = SmartFolder(
+          id: 'f2', name: 'Tudo', tags: [], createdAt: DateTime(2024));
+      expect(folder.matches(memeTags: ['x']), isTrue);
+      expect(folder.matches(memeTags: []), isTrue);
+    });
+
+    test('encodeList / decodeList roundtrip', () {
+      final folders = [
+        SmartFolder(
+            id: 'a',
+            name: 'Pasta A',
+            tags: ['x', 'y'],
+            createdAt: DateTime(2024, 1, 1, 10)),
+        SmartFolder(
+            id: 'b', name: 'Pasta B', tags: [], createdAt: DateTime(2024, 2, 1)),
+      ];
+      final decoded = SmartFolder.decodeList(SmartFolder.encodeList(folders));
+      expect(decoded, hasLength(2));
+      expect(decoded[0].id, 'a');
+      expect(decoded[0].name, 'Pasta A');
+      expect(decoded[0].tags, ['x', 'y']);
+      expect(decoded[1].tags, isEmpty);
+    });
+
+    test('decodeList com null/empty retorna lista vazia', () {
+      expect(SmartFolder.decodeList(null), isEmpty);
+      expect(SmartFolder.decodeList(''), isEmpty);
     });
   });
 }

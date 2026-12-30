@@ -1,5 +1,23 @@
 # Meme Organizer — Histórico do Projeto
 
+## (novo) — Lixeira, Duplicados, OCR local e Smart Folders
+- **Lixeira (soft delete)**: excluir agora move o arquivo para `memes/.trash/` e
+  marca `deletedAt` no registro. `moveToTrash` / `restoreMeme` / `deletePermanently`
+  / `emptyTrash`. Tela dedicada (restaurar, excluir de vez, esvaziar) + auto-purge
+  de itens com mais de 30 dias no `init`.
+- **Duplicados**: `findDuplicates()` agrupa imagens idênticas por MD5 (pacote
+  `crypto`). Tela com grupo "original + cópias" e botão "manter 1, lixeirar N".
+- **OCR local (offline)**: `google_mlkit_text_recognition` extrai texto na import
+  (background, não bloqueia) e salva em `Meme.ocrText`. A busca agora também
+  casa por OCR.
+- **Smart Folders**: pastas que reúnem memes por tags (AND) e atualizam sozinhas.
+  `SmartFolder` model + CRUD no provider + `smart_folders.json`. Chip no appbar
+  ao entrar numa pasta; CRUD na tela "Pastas".
+- **UI**: ícones de Duplicados e Lixeira no appbar; menu de "Pastas"; chip da
+  pasta ativa; textos de confirmação atualizados ("mover para lixeira", undo).
+- **Testes**: 48 testes (model: +ocrText/deletedAt/SmartFolder; provider:
+  trash, smart folders, duplicates, busca por OCR). Todos passando.
+
 ## 9494c5e — dark mode auto (3 estados), ícone personalizado, 28 testes unitários
 - **Dark mode automático**: ciclo system → dark → light → system, default `ThemeMode.system`
 - Ícone dinâmico no appbar: `palette` (system), `dark_mode` (dark), `light_mode` (light)

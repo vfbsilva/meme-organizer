@@ -8,6 +8,7 @@ import 'detail_screen.dart';
 import 'help_screen.dart';
 import 'import_export_screen.dart';
 import 'tags_screen.dart';
+import '../models/smart_folder.dart';
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key});
@@ -212,7 +213,7 @@ class _FeedScreenState extends State<FeedScreen> {
               title: const Text('Excluir', style: TextStyle(color: Colors.red)),
               onTap: () async {
                 Navigator.pop(ctx);
-                final deleted = await provider.deleteMeme(meme.id);
+                final deleted = await provider.moveToTrash(meme.id);
                 if (deleted != null && mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -392,6 +393,11 @@ class _FeedScreenState extends State<FeedScreen> {
               actions: [
                 if (provider.activeTags.isNotEmpty)
                   _buildFilterChip(),
+                if (provider.activeFolder != null && !isManual)
+                  _ActiveFolderChip(
+                    folder: provider.activeFolder!,
+                    onClear: () => provider.openFolder(null),
+                  ),
                 if (!isManual)
                   IconButton(
                     icon: const Icon(Icons.sort),
@@ -430,6 +436,18 @@ class _FeedScreenState extends State<FeedScreen> {
                       context,
                       MaterialPageRoute(builder: (_) => const TagsScreen()),
                     ),
+                  ),
+                if (!isManual)
+                  IconButton(
+                    icon: const Icon(Icons.copy_outlined),
+                    tooltip: 'Duplicados',
+                    onPressed: () => Navigator.pushNamed(context, '/duplicates'),
+                  ),
+                if (!isManual)
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline),
+                    tooltip: 'Lixeira',
+                    onPressed: () => Navigator.pushNamed(context, '/trash'),
                   ),
                 IconButton(
                   icon: Icon(
@@ -601,8 +619,8 @@ class _FeedScreenState extends State<FeedScreen> {
                     builder: (dctx) => AlertDialog(
                       title: const Text('Confirmar exclusão'),
                       content: Text(
-                        'Tem certeza? Essa ação não pode ser desfeita. '
-                        'Serão excluídos ${count} meme(s) e suas imagens.',
+                        'Tem certeza? Serão movidos ${count} meme(s)\n'
+                        'para a lixeira (podem ser restaurados).',
                       ),
                       actions: [
                         TextButton(
@@ -613,7 +631,7 @@ class _FeedScreenState extends State<FeedScreen> {
                           style: FilledButton.styleFrom(
                               backgroundColor: Colors.red),
                           onPressed: () => Navigator.pop(dctx, true),
-                          child: const Text('Excluir definitivamente'),
+                          child: const Text('Mover para lixeira'),
                         ),
                       ],
                     ),
@@ -626,8 +644,8 @@ class _FeedScreenState extends State<FeedScreen> {
                       SnackBar(
                         content: Text(
                             deleted.length == 1
-                                ? '1 meme excluído'
-                                : '${deleted.length} memes excluídos'),
+                                ? '1 meme na lixeira'
+                                : '${deleted.length} memes na lixeira'),
                         duration: const Duration(seconds: 5),
                         action: SnackBarAction(
                           label: 'Desfazer',
@@ -896,6 +914,48 @@ class _MemeCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Chip shown in the app bar when a smart folder is active.
+class _ActiveFolderChip extends StatelessWidget {
+  final SmartFolder folder;
+  final VoidCallback onClear;
+  const _ActiveFolderChip({required this.folder, required this.onClear});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.folder, size: 14, color: colorScheme.onSecondaryContainer),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              folder.name,
+              style: theme.textTheme.labelSmall
+                  ?.copyWith(color: colorScheme.onSecondaryContainer),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 4),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: onClear,
+            child: Icon(Icons.close, size: 14, color: colorScheme.onSecondaryContainer),
+          ),
+        ],
       ),
     );
   }

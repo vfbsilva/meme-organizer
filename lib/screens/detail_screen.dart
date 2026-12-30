@@ -202,12 +202,13 @@ class _DetailScreenState extends State<DetailScreen> {
   }
 
   Future<void> _delete(BuildContext context, MemeProvider provider, Meme meme) async {
-    final deletedMeme = await provider.deleteMeme(meme.id);
+    final deletedMeme = await provider.moveToTrash(meme.id);
     Navigator.pop(context);
     if (deletedMeme != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: const Text('Meme excluído'),
+          content: const Text('Meme na lixeira'),
+          duration: const Duration(seconds: 5),
           action: SnackBarAction(
             label: 'Desfazer',
             onPressed: () => provider.restoreMeme(deletedMeme),

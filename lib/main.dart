@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/meme_provider.dart';
 import 'screens/feed_screen.dart';
+import 'screens/folders_screen.dart';
+import 'screens/trash_screen.dart';
+import 'screens/duplicates_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +39,11 @@ class MemeOrganizerApp extends StatelessWidget {
             ),
             themeMode: provider.themeMode,
             home: const FeedScreen(),
+            routes: {
+              '/folders': (c) => const FoldersScreen(),
+              '/trash': (c) => const TrashScreen(),
+              '/duplicates': (c) => const DuplicatesScreen(),
+            },
           );
         },
       ),

@@ -7,7 +7,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart' as uuid;
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
+import 'package:crypto/crypto.dart';
+import 'package:google_mlkit_commons/google_mlkit_commons.dart'
+    as mlkit_commons;
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart'
+    as mlkit;
 import '../models/meme.dart';
+import '../models/smart_folder.dart';
 
 enum SortMode { dateDesc, dateAsc, captionAZ, manual }
 
@@ -16,6 +22,8 @@ class MemeProvider extends ChangeNotifier {
   late final Directory _dir;
   late final File _dbFile;
   late final Directory _thumbDir;
+  late final Directory _trashDir;
+  late final String _appDirPath;
 
   List<Meme> _memes = [];
   String _searchQuery = '';
@@ -24,6 +32,9 @@ class MemeProvider extends ChangeNotifier {
   List<String> _tagOrder = [];
   ThemeMode _themeMode = ThemeMode.system;
   final Set<String> _selectedIds = {};
+  List<SmartFolder> _smartFolders = [];
+  String? _activeFolderId;
+  bool _ocrAvailable = true;
 
   List<Meme> get memes => _memes;
   Set<String> get selectedIds => Set.unmodifiable(_selectedIds);
@@ -35,10 +46,31 @@ class MemeProvider extends ChangeNotifier {
   SortMode get sortMode => _sortMode;
   List<String> get tagOrder => List.unmodifiable(_tagOrder);
   ThemeMode get themeMode => _themeMode;
+  List<SmartFolder> get smartFolders => List.unmodifiable(_smartFolders);
+  String? get activeFolderId => _activeFolderId;
+  bool get ocrAvailable => _ocrAvailable;
+
+  /// Memes that are in the trash (soft-deleted).
+  List<Meme> get trashed {
+    final list =
+        _memes.where((m) => m.isTrashed).toList()
+      ..sort((a, b) => (b.deletedAt ?? b.createdAt).compareTo(a.deletedAt ?? a.createdAt));
+    return list;
+  }
+
+  /// Memes in the trash older than [days] (to be auto-purged on init).
+  List<Meme> trashedOlderThan(int days) {
+    final cutoff =
+        DateTime.now().subtract(Duration(days: days));
+    return trashed
+        .where((m) => (m.deletedAt ?? m.createdAt).isBefore(cutoff))
+        .toList();
+  }
 
   int get totalImageBytes {
     int total = 0;
     for (final m in _memes) {
+      if (m.isTrashed) continue;
       final f = File(m.imagePath);
       if (f.existsSync()) total += f.lengthSync();
     }
@@ -53,9 +85,30 @@ class MemeProvider extends ChangeNotifier {
 
   String get totalSizeLabel => _fmtBytes(totalImageBytes);
 
+  /// The currently active smart folder (if any).
+  SmartFolder? get activeFolder {
+    if (_activeFolderId == null) return null;
+    final f =
+        _smartFolders.where((f) => f.id == _activeFolderId).toList();
+    return f.isEmpty ? null : f.first;
+  }
+
+  /// Number of memes matching the active folder (live count).
+  int activeFolderCount() {
+    final folder = activeFolder;
+    if (folder == null) return 0;
+    return _memes.where((m) => !m.isTrashed && folder.matches(memeTags: m.tags)).length;
+  }
+
   List<Meme> get filtered {
-    var result = _memes;
-    // Multi-tag: meme precisa ter TODAS as tags ativas (AND)
+    // Live folder: only show memes of the active smart folder (excludes trash)
+    final folder = activeFolder;
+    var result = folder == null
+        ? _memes.where((m) => !m.isTrashed).toList()
+        : _memes
+              .where((m) => !m.isTrashed && folder.matches(memeTags: m.tags))
+              .toList();
+    // Multi-tag: meme needs ALL active tags (AND)
     if (_activeTags.isNotEmpty) {
       result = result
           .where((m) => _activeTags.every((t) => m.tags.contains(t)))
@@ -65,7 +118,8 @@ class MemeProvider extends ChangeNotifier {
       final q = _searchQuery.toLowerCase();
       result = result.where((m) =>
           m.caption.toLowerCase().contains(q) ||
-          m.tags.any((t) => t.toLowerCase().contains(q))).toList();
+          m.tags.any((t) => t.toLowerCase().contains(q)) ||
+          m.ocrText.toLowerCase().contains(q)).toList();
     }
     switch (_sortMode) {
       case SortMode.dateDesc:
@@ -96,6 +150,7 @@ class MemeProvider extends ChangeNotifier {
   List<String> get allTags {
     final set = <String>{};
     for (final m in _memes) {
+      if (m.isTrashed) continue;
       set.addAll(m.tags);
     }
     final ordered = <String>[];
@@ -246,8 +301,8 @@ class MemeProvider extends ChangeNotifier {
   }
 
   void reorderMeme(String oldId, String newId) {
-    final oldIdx = _memes.indexWhere((m) => m.id == oldId);
-    final newIdx = _memes.indexWhere((m) => m.id == newId);
+    final oldIdx = _memes.indexWhere((m) => m.id == oldId && !m.isTrashed);
+    final newIdx = _memes.indexWhere((m) => m.id == newId && !m.isTrashed);
     if (oldIdx == -1 || newIdx == -1) return;
     final item = _memes.removeAt(oldIdx);
     _memes.insert(newIdx > oldIdx ? newIdx - 1 : newIdx, item);
@@ -290,6 +345,7 @@ class MemeProvider extends ChangeNotifier {
     final appDir = appDirPath != null
         ? Directory(appDirPath)
         : await getApplicationDocumentsDirectory();
+    _appDirPath = appDir.path;
     _dir = Directory('${appDir.path}/memes');
     if (!_dir.existsSync()) {
       _dir.createSync(recursive: true);
@@ -298,15 +354,28 @@ class MemeProvider extends ChangeNotifier {
     if (!_thumbDir.existsSync()) {
       _thumbDir.createSync(recursive: true);
     }
+    _trashDir = Directory('${_dir.path}/.trash');
+    if (!_trashDir.existsSync()) {
+      _trashDir.createSync(recursive: true);
+    }
     _dbFile = File('${appDir.path}/memes.json');
     if (_dbFile.existsSync()) {
       _memes = Meme.decodeList(_dbFile.readAsStringSync());
     }
     _loadTagOrder();
     _loadThemeMode();
+    _loadSmartFolders();
+    // Auto-purge trash older than 30 days
+    for (final m in trashedOlderThan(30)) {
+      // The trashed file lives under .trash/ (basename preserved)
+      final base = m.imagePath.substring(m.imagePath.lastIndexOf('/') + 1);
+      final trashFile = File('${_trashDir.path}/$base');
+      if (trashFile.existsSync()) trashFile.deleteSync();
+      _memes.removeWhere((x) => x.id == m.id);
+    }
     // Generate thumbnails for existing memes that don't have one
     for (final m in _memes) {
-      if (!File(m.thumbPath).existsSync()) {
+      if (!m.isTrashed && !File(m.thumbPath).existsSync()) {
         _generateThumbnail(m.imagePath, m.id);
       }
     }
@@ -427,45 +496,137 @@ class MemeProvider extends ChangeNotifier {
     _memes.insert(0, meme);
     await _persist();
     notifyListeners();
+    // Run OCR in the background (does not block import).
+    _runOcr(id, dest.path);
     return dest.path;
   }
 
+  /// Run on-device text recognition on [imagePath] and store the result in
+  /// the meme's ocrText. Runs fully offline (google_mlkit).
+  Future<void> _runOcr(String id, String imagePath) async {
+    if (!_ocrAvailable) return;
+    final file = File(imagePath);
+    if (!file.existsSync()) return;
+    try {
+      final recognizer = mlkit.TextRecognizer();
+      try {
+        final input = mlkit_commons.InputImage.fromFile(file);
+        final text = await recognizer.processImage(input);
+        // Keep the first ~2000 chars to bound storage.
+        final ocr = text.text.trim().substring(0,
+            text.text.trim().length.clamp(0, 2000));
+        final idx = _memes.indexWhere((m) => m.id == id);
+        if (idx != -1) {
+          _memes[idx] = _memes[idx].copyWith(ocrText: ocr);
+          await _persist();
+          notifyListeners();
+        }
+      } finally {
+        await recognizer.close();
+      }
+    } catch (e) {
+      // OCR is best-effort: mark unavailable so we stop retrying.
+      _ocrAvailable = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> updateMeme(String id,
-      {String? caption, List<String>? tags, bool? favorite}) async {
-    _updateMemeSync(id, caption: caption, tags: tags, favorite: favorite);
+      {String? caption,
+      List<String>? tags,
+      bool? favorite,
+      String? ocrText}) async {
+    _updateMemeSync(
+        id,
+        caption: caption,
+        tags: tags,
+        favorite: favorite,
+        ocrText: ocrText);
     await _persist();
   }
 
   void _updateMemeSync(String id,
-      {String? caption, List<String>? tags, bool? favorite}) {
+      {String? caption,
+      List<String>? tags,
+      bool? favorite,
+      String? ocrText}) {
     final idx = _memes.indexWhere((m) => m.id == id);
     if (idx == -1) return;
     _memes[idx] = _memes[idx].copyWith(
       caption: caption,
       tags: tags,
       favorite: favorite,
+      ocrText: ocrText,
     );
     notifyListeners();
   }
 
-  /// Delete meme, returns the deleted meme for undo
-  Future<Meme?> deleteMeme(String id) async {
+  /// Move meme to the trash (soft delete). Returns the moved meme for the
+  /// snackbar / undo. The image file is relocated under `.trash/`.
+  Future<Meme?> moveToTrash(String id) async {
     final idx = _memes.indexWhere((m) => m.id == id);
     if (idx == -1) return null;
     final meme = _memes[idx];
+    final now = DateTime.now();
     final file = File(meme.imagePath);
-    if (file.existsSync()) file.deleteSync();
-    final thumb = File(meme.thumbPath);
-    if (thumb.existsSync()) thumb.deleteSync();
+    final base = p.basename(meme.imagePath);
+    final dest = File('${_trashDir.path}/$base');
+    if (file.existsSync()) {
+      try {
+        file.renameSync(dest.path);
+      } catch (_) {
+        // Cross-device rename can fail; fall back to copy+delete
+        file.copySync(dest.path);
+        file.deleteSync();
+      }
+    }
+    _memes[idx] = meme.copyWith(deletedAt: now);
+    await _persist();
+    notifyListeners();
+    return _memes[idx];
+  }
+
+  /// Restore a trashed meme back to the collection (moves file out of trash).
+  Future<void> restoreMeme(Meme meme) async {
+    final idx = _memes.indexWhere((m) => m.id == meme.id);
+    if (idx == -1) return;
+    final base = p.basename(meme.imagePath);
+    final trashFile = File('${_trashDir.path}/$base');
+    final dest = File(meme.imagePath);
+    if (trashFile.existsSync() && !dest.existsSync()) {
+      try {
+        trashFile.renameSync(dest.path);
+      } catch (_) {
+        trashFile.copySync(dest.path);
+        trashFile.deleteSync();
+      }
+    }
+    _memes[idx] = meme.copyWith(clearDeletedAt: true);
+    await _persist();
+    notifyListeners();
+  }
+
+  /// Permanently delete a trashed meme (file + record).
+  Future<void> deletePermanently(String id) async {
+    final idx = _memes.indexWhere((m) => m.id == id);
+    if (idx == -1) return;
+    final meme = _memes[idx];
+    final base = p.basename(meme.imagePath);
+    final trashFile = File('${_trashDir.path}/$base');
+    if (trashFile.existsSync()) trashFile.deleteSync();
     _memes.removeAt(idx);
     await _persist();
     notifyListeners();
-    return meme;
   }
 
-  /// Restore a deleted meme (undo)
-  Future<void> restoreMeme(Meme meme) async {
-    _memes.add(meme);
+  /// Permanently delete every meme in the trash.
+  Future<void> emptyTrash() async {
+    for (final m in trashed) {
+      final base = p.basename(m.imagePath);
+      final trashFile = File('${_trashDir.path}/$base');
+      if (trashFile.existsSync()) trashFile.deleteSync();
+    }
+    _memes.removeWhere((m) => m.isTrashed);
     await _persist();
     notifyListeners();
   }
@@ -530,21 +691,20 @@ class MemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Delete all selected memes; returns them for undo.
+  /// Move all selected memes to the trash.
   Future<List<Meme>> deleteSelected() async {
-    final doomed =
-        _memes.where((m) => _selectedIds.contains(m.id)).toList();
-    for (final meme in doomed) {
-      final file = File(meme.imagePath);
-      if (file.existsSync()) file.deleteSync();
-      final thumb = File(meme.thumbPath);
-      if (thumb.existsSync()) thumb.deleteSync();
-      _memes.removeWhere((m) => m.id == meme.id);
+    if (_selectedIds.isEmpty) return [];
+    final moved = <Meme>[];
+    final toMove = _memes
+        .where((m) => _selectedIds.contains(m.id) && !m.isTrashed)
+        .map((m) => m.id)
+        .toList();
+    for (final id in toMove) {
+      final m = await moveToTrash(id);
+      if (m != null) moved.add(m);
     }
     _selectedIds.clear();
-    await _persist();
-    notifyListeners();
-    return doomed;
+    return moved;
   }
 
   /// Toggle favorite on all selected memes.
@@ -602,12 +762,111 @@ class MemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Count how many memes have a given tag.
+  /// Count how many memes have a given tag (excludes trash).
   int countMemesWithTag(String tag) {
     int count = 0;
     for (final m in _memes) {
-      if (m.tags.contains(tag)) count++;
+      if (!m.isTrashed && m.tags.contains(tag)) count++;
     }
     return count;
   }
+
+  // ── Smart folders ─────────────────────────────────────────────────────
+
+  void _loadSmartFolders() {
+    final f = File('${_appDirPath}/smart_folders.json');
+    if (f.existsSync()) {
+      _smartFolders = SmartFolder.decodeList(f.readAsStringSync());
+    } else {
+      _smartFolders = [];
+    }
+    _foldersFile = f;
+  }
+
+  late final File _foldersFile;
+
+  void _persistSmartFolders() {
+    _foldersFile.writeAsStringSync(SmartFolder.encodeList(_smartFolders));
+  }
+
+  Future<void> addSmartFolder({
+    required String name,
+    required List<String> tags,
+  }) async {
+    final folder = SmartFolder(
+      id: _uuid.v4(),
+      name: name,
+      tags: tags,
+      createdAt: DateTime.now(),
+    );
+    _smartFolders.add(folder);
+    _persistSmartFolders();
+    notifyListeners();
+  }
+
+  Future<void> renameSmartFolder(String id, String name) async {
+    final idx = _smartFolders.indexWhere((f) => f.id == id);
+    if (idx == -1) return;
+    _smartFolders[idx] = SmartFolder(
+      id: id,
+      name: name,
+      tags: _smartFolders[idx].tags,
+      createdAt: _smartFolders[idx].createdAt,
+    );
+    _persistSmartFolders();
+    notifyListeners();
+  }
+
+  Future<void> deleteSmartFolder(String id) async {
+    _smartFolders.removeWhere((f) => f.id == id);
+    if (_activeFolderId == id) _activeFolderId = null;
+    _persistSmartFolders();
+    notifyListeners();
+  }
+
+  /// Enter or leave a smart folder (toggles filter to that folder).
+  void openFolder(String? id) {
+    if (_activeFolderId == id) {
+      // Tapping the active folder again closes it.
+      _activeFolderId = null;
+    } else {
+      _activeFolderId = id;
+    }
+    notifyListeners();
+  }
+
+  // ── Duplicates ────────────────────────────────────────────────────────
+
+  /// Find groups of duplicate images (by MD5 hash of the file).
+  /// Returns only groups with 2+ members.
+  Future<List<DuplicateGroup>> findDuplicates() async {
+    final byHash = <String, List<Meme>>{};
+    for (final m in _memes) {
+      if (m.isTrashed) continue;
+      final file = File(m.imagePath);
+      if (!file.existsSync()) continue;
+      try {
+        final bytes = file.readAsBytesSync();
+        final hash = md5.convert(bytes).toString();
+        (byHash[hash] ??= []).add(m);
+      } catch (_) {}
+    }
+    final groups = <DuplicateGroup>[];
+    for (final entries in byHash.values) {
+      if (entries.length > 1) {
+        entries.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        groups.add(DuplicateGroup(entries));
+      }
+    }
+    return groups;
+  }
+}
+
+/// A group of memes whose image files share the same MD5 hash.
+/// First item is the "original" (oldest createdAt), the rest are dupes.
+class DuplicateGroup {
+  final List<Meme> members;
+  DuplicateGroup(this.members);
+  Meme get original => members.first;
+  List<Meme> get extras => members.sublist(1);
 }

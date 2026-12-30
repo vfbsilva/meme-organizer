@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meme_organizer/models/meme.dart';
 import 'package:meme_organizer/providers/meme_provider.dart';
 
 /// Cria um meme de teste direto na lista interna (via addMeme com imagem fake).
@@ -53,16 +54,55 @@ void main() {
       expect(dbFile.existsSync(), isTrue);
     });
 
-    test('deleteMeme remove do provider e retorna o meme', () async {
+    test('moveToTrash move para a lixeira e restaura', () async {
       final img = await _createTestPng(tmpDir, 'del.png');
-      await provider.addMeme(sourceImage: img);
+      await provider.addMeme(sourceImage: img, caption: 'a excluir');
       final id = provider.memes.single.id;
       expect(provider.memes, hasLength(1));
+      expect(provider.filtered, hasLength(1));
 
-      final deleted = await provider.deleteMeme(id);
+      final deleted = await provider.moveToTrash(id);
       expect(deleted, isNotNull);
       expect(deleted!.id, id);
+      // filtered now excludes trashed
+      expect(provider.filtered, isEmpty);
+      // but the record is still in memes (trashed)
+      expect(provider.memes, hasLength(1));
+      expect(provider.memes.single.isTrashed, isTrue);
+      expect(provider.trashed, hasLength(1));
+
+      // Restore
+      await provider.restoreMeme(deleted);
+      expect(provider.memes.single.isTrashed, isFalse);
+      expect(provider.filtered, hasLength(1));
+      expect(provider.trashed, isEmpty);
+    });
+
+    test('deletePermanently remove o registro e o arquivo', () async {
+      final img = await _createTestPng(tmpDir, 'perm.png');
+      await provider.addMeme(sourceImage: img);
+      final id = provider.memes.single.id;
+      await provider.moveToTrash(id);
+      expect(provider.trashed, hasLength(1));
+
+      await provider.deletePermanently(id);
       expect(provider.memes, isEmpty);
+      expect(provider.trashed, isEmpty);
+    });
+
+    test('emptyTrash esvazia tudo', () async {
+      final img = await _createTestPng(tmpDir, 'et.png');
+      await provider.addMeme(sourceImage: img);
+      await provider.addMeme(sourceImage: img);
+      await provider.addMeme(sourceImage: img);
+      final ids = provider.memes.map((m) => m.id).toList();
+      for (final id in ids) {
+        await provider.moveToTrash(id);
+      }
+      expect(provider.trashed, hasLength(3));
+      await provider.emptyTrash();
+      expect(provider.memes, isEmpty);
+      expect(provider.trashed, isEmpty);
     });
 
     test('updateMeme altera caption e favorite', () async {
@@ -163,7 +203,10 @@ void main() {
 
       final deleted = await provider.deleteSelected();
       expect(deleted, hasLength(2));
-      expect(provider.memes, hasLength(1));
+      // Memes moved to trash stay in _memes (as trashed); only
+      // non-trashed (filtered) drops to 1.
+      expect(provider.filtered, hasLength(1));
+      expect(provider.trashed, hasLength(2));
       expect(provider.hasSelection, isFalse);
     });
 
@@ -300,6 +343,209 @@ void main() {
 
       provider.setSearchQuery('gato');
       expect(provider.filtered, hasLength(1));
+    });
+
+    test('searchQuery também busca em ocrText', () async {
+      final img = await _createTestPng(tmpDir, 'ocr.png');
+      await provider.addMeme(sourceImage: img, caption: '');
+      final id = provider.memes.single.id;
+      // Simulate OCR text being set (the real path is async/MLKit)
+      await provider.updateMeme(id, ocrText: 'gato miao ocr');
+      provider.setSearchQuery('miao');
+      expect(provider.filtered, hasLength(1));
+      provider.setSearchQuery('');
+    });
+  });
+
+  // ---------- Trash ----------
+
+  group('Trash', () {
+    test('moveToTrash move o arquivo para .trash/', () async {
+      final img = await _createTestPng(tmpDir, 'tr1.png');
+      await provider.addMeme(sourceImage: img, caption: 'lixo');
+      final id = provider.memes.single.id;
+      final originalPath = provider.memes.single.imagePath;
+      expect(File(originalPath).existsSync(), isTrue);
+
+      final deleted = await provider.moveToTrash(id);
+      // Record keeps original path; file is physically in .trash/
+      final base =
+          originalPath.substring(originalPath.lastIndexOf('/') + 1);
+      final trashFile = File('${tmpDir.path}/memes/.trash/$base');
+      expect(File(originalPath).existsSync(), isFalse);
+      expect(trashFile.existsSync(), isTrue);
+      expect(deleted!.deletedAt, isNotNull);
+
+      await provider.restoreMeme(deleted);
+      expect(File(originalPath).existsSync(), isTrue);
+      expect(trashFile.existsSync(), isFalse);
+    });
+
+    test('filtered exclui lixeira; trashed lista apenas lixeira', () async {
+      final img = await _createTestPng(tmpDir, 'tr2.png');
+      await provider.addMeme(sourceImage: img);
+      await provider.addMeme(sourceImage: img);
+      final ids = provider.memes.map((m) => m.id).toList();
+      await provider.moveToTrash(ids[0]);
+
+      expect(provider.filtered, hasLength(1));
+      expect(provider.trashed, hasLength(1));
+      expect(provider.filtered.single.id, ids[1]);
+    });
+
+    test('init auto-purga lixeira com mais de 30 dias', () async {
+      final img = await _createTestPng(tmpDir, 'tr3.png');
+      await provider.addMeme(sourceImage: img);
+      final id = provider.memes.single.id;
+      await provider.moveToTrash(id);
+      // Force deletedAt to 40 days ago by rewriting memes.json
+      final db = File('${tmpDir.path}/memes.json');
+      final memes = Meme.decodeList(db.readAsStringSync());
+      memes[0] = memes[0].copyWith(
+          deletedAt: DateTime.now().subtract(const Duration(days: 40)));
+      db.writeAsStringSync(Meme.encodeList(memes));
+
+      final p2 = MemeProvider();
+      await p2.init(appDirPath: tmpDir.path);
+      // The old trashed meme should have been purged (record + file)
+      expect(p2.memes, isEmpty);
+      expect(p2.trashed, isEmpty);
+    });
+  });
+
+  // ---------- Smart folders ----------
+
+  group('Smart folders', () {
+    test('addSmartFolder cria e persiste', () async {
+      await provider.addSmartFolder(name: 'Favoritos CD', tags: ['cd']);
+      expect(provider.smartFolders, hasLength(1));
+      expect(provider.smartFolders.single.name, 'Favoritos CD');
+      expect(provider.smartFolders.single.tags, ['cd']);
+
+      final f = File('${tmpDir.path}/smart_folders.json');
+      expect(f.existsSync(), isTrue);
+    });
+
+    test('openFolder filtra por tags AND', () async {
+      final img = await _createTestPng(tmpDir, 'sf1.png');
+      await provider.addMeme(sourceImage: img, tags: ['cd', 'ti']); // matches
+      await provider.addMeme(sourceImage: img, tags: ['cd']); // partial
+      await provider.addMeme(sourceImage: img, tags: ['ti']); // partial
+
+      await provider.addSmartFolder(name: 'CD+TI', tags: ['cd', 'ti']);
+      final folder = provider.smartFolders.single;
+      provider.openFolder(folder.id);
+
+      expect(provider.activeFolderId, folder.id);
+      expect(provider.filtered, hasLength(1));
+      expect(provider.filtered.single.tags, ['cd', 'ti']);
+      expect(provider.activeFolderCount(), 1);
+
+      // Close folder again
+      provider.openFolder(folder.id);
+      expect(provider.activeFolderId, isNull);
+      expect(provider.filtered, hasLength(3));
+    });
+
+    test('deleteSmartFolder limpa activeFolderId se for a ativa', () async {
+      await provider.addSmartFolder(name: 'X', tags: ['a']);
+      final folder = provider.smartFolders.single;
+      provider.openFolder(folder.id);
+      expect(provider.activeFolderId, folder.id);
+
+      await provider.deleteSmartFolder(folder.id);
+      expect(provider.smartFolders, isEmpty);
+      expect(provider.activeFolderId, isNull);
+    });
+
+    test('renameSmartFolder altera o nome', () async {
+      await provider.addSmartFolder(name: 'Antigo', tags: ['a']);
+      final id = provider.smartFolders.single.id;
+      await provider.renameSmartFolder(id, 'Novo');
+      expect(provider.smartFolders.single.name, 'Novo');
+    });
+
+    test('init carrega smart folders de disco (2º provider)', () async {
+      await provider.addSmartFolder(name: 'Persist', tags: ['z']);
+      final p2 = MemeProvider();
+      await p2.init(appDirPath: tmpDir.path);
+      expect(p2.smartFolders, hasLength(1));
+      expect(p2.smartFolders.single.name, 'Persist');
+      expect(p2.smartFolders.single.tags, ['z']);
+    });
+  });
+
+  // ---------- Duplicates ----------
+
+  group('Duplicates', () {
+    // Helper: write a PNG whose bytes vary with [seed] (unique hash).
+    Future<String> makePng(Directory dir, String name,
+        {bool duplicateOf = false, String dupName = ''}) async {
+      final f = File('${dir.path}/$name');
+      // Base 1x1 PNG, but tweak a byte per call so hashes differ.
+      final bytes = <int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+        0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41,
+        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+        0xAE, 0x42, 0x60, 0x82,
+      ];
+      if (duplicateOf) {
+        // Copy the exact bytes of another file → identical hash.
+        final src = File('${dir.path}/$dupName');
+        src.copySync(f.path);
+      } else {
+        // Vary a byte deterministically per name so each unique name
+        // produces a distinct hash, while duplicateOf copies stay identical.
+        var seed = 0;
+        for (final c in name.codeUnits) {
+          seed = (seed + c) & 0xFF;
+        }
+        bytes[55] = seed == 0 ? 1 : seed;
+        f.writeAsBytesSync(bytes);
+      }
+      return f.path;
+    }
+
+    test('findDuplicates agrupa arquivos idênticos por hash', () async {
+      // First image (unique)
+      final a = await makePng(tmpDir, 'dupa.png');
+      await provider.addMeme(sourceImage: a);
+      // Identical copy of the first image
+      final b = await makePng(tmpDir, 'dupb.png', duplicateOf: true,
+          dupName: 'dupa.png');
+      await provider.addMeme(sourceImage: b);
+      // A third, different image
+      final c = await makePng(tmpDir, 'dupc.png');
+      await provider.addMeme(sourceImage: c);
+
+      final groups = await provider.findDuplicates();
+      expect(groups, hasLength(1));
+      expect(groups.single.members, hasLength(2));
+      expect(groups.single.extras, hasLength(1));
+    });
+
+    test('findDuplicates ignora lixeira', () async {
+      final a = await makePng(tmpDir, 'dt1.png');
+      await provider.addMeme(sourceImage: a);
+      final b = await makePng(tmpDir, 'dt2.png',
+          duplicateOf: true, dupName: 'dt1.png');
+      await provider.addMeme(sourceImage: b);
+      final ids = provider.memes.map((m) => m.id).toList();
+      await provider.moveToTrash(ids[0]);
+
+      final groups = await provider.findDuplicates();
+      // Only one non-trashed copy remains → no group
+      expect(groups, isEmpty);
+    });
+
+    test('findDuplicates com coleção vazia retorna vazio', () async {
+      final groups = await provider.findDuplicates();
+      expect(groups, isEmpty);
     });
   });
 }
