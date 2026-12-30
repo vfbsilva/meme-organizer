@@ -548,4 +548,63 @@ void main() {
       expect(groups, isEmpty);
     });
   });
+
+  group('Reclassificar por tema (OCR)', () {
+    test('reclassifyAll remove memes-importados e aplica tags de tema', () async {
+      // Add a meme with the memes-importados tag
+      final src = await _createTestPng(tmpDir, 'reclass.png');
+      await provider.addMeme(sourceImage: src, tags: ['memes-importados']);
+      // Manually set ocrText (bypass OCR which needs a real recognizer)
+      final id = provider.memes.first.id;
+      await provider.updateMeme(id, ocrText: 'O VOTO MAIS CARO É O VOTO DO EVANGÉLICO. POLÍTICA E RELIGIÃO.');
+
+      final updated = await provider.reclassifyAll();
+      expect(updated, greaterThan(0));
+
+      final meme = provider.memes.firstWhere((m) => m.id == id);
+      expect(meme.tags, isNot(contains('memes-importados')));
+      expect(meme.tags, contains('politica'));
+      expect(meme.tags, contains('religiao'));
+    });
+
+    test('reclassifyAll com memes sem ocrText só remove a tag genérica', () async {
+      final src = await _createTestPng(tmpDir, 'reclass2.png');
+      await provider.addMeme(sourceImage: src, tags: ['memes-importados']);
+      final id = provider.memes.first.id;
+      // ocrText is empty (OCR not run yet)
+
+      final updated = await provider.reclassifyAll();
+      expect(updated, greaterThan(0));
+
+      final meme = provider.memes.firstWhere((m) => m.id == id);
+      expect(meme.tags, isNot(contains('memes-importados')));
+      // No theme tags added (empty OCR)
+      expect(meme.tags.where((t) => t != 'memes-importados'), isEmpty);
+    });
+
+    test('reclassifyAll é idempotente (2ª chamada não muda nada)', () async {
+      final src = await _createTestPng(tmpDir, 'reclass3.png');
+      await provider.addMeme(sourceImage: src, tags: ['memes-importados']);
+      final id = provider.memes.first.id;
+      await provider.updateMeme(id, ocrText: 'FUTEBOL BRASILEIRO: O GRIEMISTA É O CAMPEÃO');
+
+      final first = await provider.reclassifyAll();
+      expect(first, greaterThan(0));
+
+      // Second run: tags already updated → 0 changes
+      final second = await provider.reclassifyAll();
+      expect(second, 0);
+    });
+
+    test('classificação por tema: keywords corretas', () async {
+      final src = await _createTestPng(tmpDir, 'reclass4.png');
+      await provider.addMeme(sourceImage: src, tags: ['memes-importados']);
+      final id = provider.memes.first.id;
+      await provider.updateMeme(id, ocrText: 'NVidia GPU 4070 e o futuro da IA');
+
+      await provider.reclassifyAll();
+      final meme = provider.memes.firstWhere((m) => m.id == id);
+      expect(meme.tags, contains('tech'));
+    });
+  });
 }

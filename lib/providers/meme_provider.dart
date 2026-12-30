@@ -570,8 +570,32 @@ class MemeProvider extends ChangeNotifier {
     return (imported: imported, skipped: skipped);
   }
 
+  /// Re-classify every non-trashed meme: drop the `memes-importados` tag and
+  /// re-apply `_classifyByOcr` to the existing `ocrText`. Returns how many
+  /// memes were updated.
+  Future<int> reclassifyAll() async {
+    var updated = 0;
+    for (var i = 0; i < _memes.length; i++) {
+      final m = _memes[i];
+      if (m.isTrashed) continue;
+      final cleaned = m.tags.where((t) => t.toLowerCase() != 'memes-importados').toList();
+      final themeTags = m.ocrText.isNotEmpty ? _classifyByOcr(m.ocrText) : const <String>[];
+      final merged = <String>{...cleaned, ...themeTags}.toList();
+      if (merged.length != m.tags.length || merged.toSet().difference(m.tags.toSet()).isNotEmpty || m.tags.toSet().difference(merged.toSet()).isNotEmpty) {
+        _memes[i] = m.copyWith(tags: merged);
+        updated++;
+      }
+    }
+    if (updated > 0) {
+      await _persist();
+      notifyListeners();
+    }
+    return updated;
+  }
+
   /// Run on-device text recognition on [imagePath] and store the result in
-  /// the meme's ocrText. Runs fully offline (google_mlkit).
+  /// the meme's ocrText. Runs fully offline (google_mlkit). After OCR, also
+  /// auto-classifies the meme into theme tags based on keyword matching.
   Future<void> _runOcr(String id, String imagePath) async {
     if (!_ocrAvailable) return;
     final file = File(imagePath);
@@ -584,9 +608,15 @@ class MemeProvider extends ChangeNotifier {
         // Keep the first ~2000 chars to bound storage.
         final ocr = text.text.trim().substring(0,
             text.text.trim().length.clamp(0, 2000));
+        final themeTags = _classifyByOcr(ocr);
         final idx = _memes.indexWhere((m) => m.id == id);
         if (idx != -1) {
-          _memes[idx] = _memes[idx].copyWith(ocrText: ocr);
+          final m = _memes[idx];
+          // Merge theme tags into existing tags (dedup, keep source tags).
+          final newTags = <String>{...m.tags, ...themeTags}
+              .where((t) => t.toLowerCase() != 'memes-importados')
+              .toList();
+          _memes[idx] = m.copyWith(ocrText: ocr, tags: newTags);
           await _persist();
           notifyListeners();
         }
@@ -598,6 +628,78 @@ class MemeProvider extends ChangeNotifier {
       _ocrAvailable = false;
       notifyListeners();
     }
+  }
+
+  /// Keyword-based theme classifier. Returns theme tags found in [ocrText].
+  /// Simple, deterministic, fully offline. Extensible: add entries to the map.
+  List<String> _classifyByOcr(String ocrText) {
+    if (ocrText.isEmpty) return const [];
+    final lower = ocrText.toLowerCase();
+    final themes = <String, List<String>>{
+      'politica': [
+        'política', 'politica', 'voto', 'eleição', 'eleicao', 'governo',
+        'presidente', 'senador', 'deputado', 'camara', 'senado', 'marcha',
+        'protesto', 'oposição', 'oposicao', 'progressista', 'conservador',
+        'liberal', 'esquerda', 'direita', 'brasil', 'congresso', 'impeachment',
+        'moro', 'lula', 'bolsonaro', 'tucano', 'pt ', 'psol',
+      ],
+      'religiao': [
+        'religião', 'religiao', 'deus', 'jesus', 'bíblia', 'biblia', 'igreja',
+        'evangélico', 'evangelico', 'católico', 'catolico', 'pastor', 'talmud',
+        'corão', 'corao', 'alcorão', 'alcorao', 'fé', 'fe ', 'adoração',
+        'adoracao', 'palestina', 'israel', 'cristão', 'cristao', 'nacionalista',
+        'mordom', 'zohar', 'inferno', 'céu', 'ceu ', 'anjo',
+      ],
+      'esporte': [
+        'esporte', 'futebol', 'gol', 'jogo', 'campeonato', 'brasil time',
+        'palmeiras', 'corinthians', 'flamengo', 'grêmio', 'gremio',
+        'internacional', 'são paulo', 'sao paulo', 'fluminense', 'vasco',
+        'atletico', 'atletico mineiro', 'coritiba', 'crimson', 'nba',
+        'premier league', 'champions', 'liga', 'craque', 'placar',
+      ],
+      'tech': [
+        'nvidia', 'ai ', 'artificial intelligence', 'inteligência artificial',
+        'inteligencia artificial', 'llm', 'openai', 'chatgpt', 'gpu',
+        'compute', 'nerv', 'neural', 'machine learning', 'deep learning',
+        'transformer', 'token', 'prompt', 'coding', 'programação',
+        'programacao', 'dev', 'api', 'kernel', 'linux', 'windows',
+        'macos', 'android', 'ios', 'gpu', '4070', 'ram', 'cpu',
+      ],
+      'humor': [
+        'meme', 'zueira', 'piada', 'engraçado', 'engracado', 'riso',
+        'kkkk', 'rsrs', 'haha', 'lol', 'brincadeira', 'cafon', 'zoeira',
+        'troll', 'sarcasmo', 'ironia', 'sarcastic', 'funny', 'joke',
+      ],
+      'trabalho': [
+        'trabalho', 'emprego', 'clt', 'carteira assinada', 'salário',
+        'salario', 'funcionário', 'funcionario', 'patrão', 'patrao',
+        'empresa', 'corporação', 'corporacao', 'start', 'uber', '99',
+        'freela', 'remoto', 'home office', 'reunião', 'reuniao',
+      ],
+      'gore': [
+        'gore', 'sangue', 'morte', 'morte ', 'cadáver', 'cadaver',
+        'corpo', 'ferida', 'hospitals', 'ambulância', 'ambulancia',
+        'acidente', 'batida', 'crime', 'polícia', 'policia', 'prisão',
+        'prisao', 'preso', 'assalto', 'bandido',
+      ],
+      'viagem': [
+        'viagem', 'feriado', 'litoral', 'praia', 'areia', 'mar ', 'maré',
+        'mare ', 'aeroporto', 'voo', 'passageiro', 'hotel', 'pousada',
+        'férias', 'ferias', 'balneário', 'balneario', 'beach',
+      ],
+      'brasil': [
+        'brasil', 'brasileiro', 'carnaval', 'são jorge', 'sao jorge',
+        'mãe de jorge', 'gremista', 'gremio', 'caxias', 'pelotas',
+        'rs ', 'rs.', 'portugal', 'gávea', 'gavea', 'fla',
+      ],
+    };
+    final found = <String>[];
+    for (final entry in themes.entries) {
+      if (entry.value.any((kw) => lower.contains(kw))) {
+        found.add(entry.key);
+      }
+    }
+    return found;
   }
 
   Future<void> updateMeme(String id,

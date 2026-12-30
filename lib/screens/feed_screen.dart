@@ -96,6 +96,21 @@ class _FeedScreenState extends State<FeedScreen> {
     ));
   }
 
+  Future<void> _reclassify() async {
+    final provider = context.read<MemeProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+        .showSnackBar(const SnackBar(content: Text('Reclassificando por tema…')));
+    final updated = await provider.reclassifyAll();
+    if (!context.mounted) return;
+    messenger.showSnackBar(SnackBar(
+      content: Text(
+          updated == 0
+              ? 'Nada a reclassificar (tags já atualizadas).'
+              : '$updated memes reclassificados.'),
+    ));
+  }
+
   void _closeSearch() {
     _searchCtrl.clear();
     context.read<MemeProvider>().setSearchQuery('');
@@ -468,6 +483,12 @@ class _FeedScreenState extends State<FeedScreen> {
                     icon: const Icon(Icons.import_export),
                     tooltip: 'Importar da galeria',
                     onPressed: () => _importGallery(),
+                  ),
+                if (!isManual)
+                  IconButton(
+                    icon: const Icon(Icons.category_outlined),
+                    tooltip: 'Reclassificar por tema (OCR)',
+                    onPressed: () => _reclassify(),
                   ),
                 IconButton(
                   icon: Icon(
