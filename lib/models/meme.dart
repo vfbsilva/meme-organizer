@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:path/path.dart' as p;
 
 class Meme {
   final String id;
@@ -8,6 +9,17 @@ class Meme {
   final DateTime createdAt;
   final bool favorite;
   final int? manualOrder;
+
+  /// Path to the 400px thumbnail (derived from imagePath)
+  String get thumbPath {
+    final dir = p.dirname(imagePath);
+    final thumbDir = '$dir/thumbs';
+    final name = p.basename(imagePath);
+    final id = p.basenameWithoutExtension(name);
+    final ext = p.extension(imagePath).replaceFirst('.', '');
+    final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+    return '$thumbDir/${id}_400.$safeExt';
+  }
 
   const Meme({
     required this.id,

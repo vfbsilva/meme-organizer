@@ -6,17 +6,23 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 ## Funcionalidades
 
 ### Feed (tela principal)
-- Grid 2 colunas com thumbnail, legenda (2 linhas) e tags
+- Grid 2 colunas com thumbnail (400px), legenda (2 linhas) e tags
 - Estado vazio com mensagem "Nenhum meme ainda"
 - Botão "Adicionar" (FAB) no canto inferior direito
 - Favoritos aparecem com coração vermelho no card
+- **Long press** no card abre bottom sheet com ações rápidas:
+  - Favoritar/Desfavoritar
+  - Compartilhar (share nativo)
+  - Editar (dialog legenda/tags)
+  - Excluir com **Desfazer** no snackbar
+- **Multi-tag filter**: filtro ativo aparece como chip na AppBar com X pra limpar
 - **Manual (arrastar com o dedo)**
-  - Selecionar no menu de ordenação → entra em modo reordenação
+  - Selecionar no menu de ordenação → entra em modo reordenação (lista single-column)
   - AppBar muda pra "Arraste para reordenar" com botão X pra concluir
-  - Cada card ganha ícone de arrastar (drag handle) no canto superior esquerdo
-  - Tocar e arrastar os cards em qualquer posição do grid
-  - Ao concluir: "Ordem salva!" e volta pro modo data
+  - Cada item ganha alça de arrastar (drag handle)
+  - Ao concluir: "Ordem salva!" e **mantém a ordem manual** (não volta pra data)
   - Ordem persistida no JSON (`manualOrder` em cada meme)
+- **Thumbnails**: cards usam imagem 400px (gerada automaticamente via `image` package), fallback pra original se não existir
 
 ### Adicionar meme
 - Seleção de imagem da galeria (múltiplas) ou câmera (1 por vez)
@@ -26,42 +32,49 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Campo de legenda (até 3 linhas)
 - Campo de tags (separadas por vírgula)
 - Botão "Salvar" / "Salvar N memes"
+- Thumbnail 400px gerada automaticamente ao salvar
 
 ### Detalhes do meme
-- Imagem com zoom (pinch, 1x a 4x)
+- Imagem original com zoom (pinch, 1x a 4x)
 - Legenda e tags (tags clicáveis → filtram feed)
 - Data de adição
 - Botões: compartilhar, favoritar, editar, excluir
+- **Excluir sem confirm** — exclui direto com "Desfazer" no snackbar
 - No feed: toque na tag embaixo do meme → filtra o feed por aquela tag
 
 ### Buscar
-- Busca por legenda ou tag
+- Busca por legenda **ou tag**
 - Campo de busca no appbar (substitui título)
 - Ícone de limpar busca
 
 ### Tags
 - Tela de tags com contagem de memes por tag
-- Tocar em tag filtra o feed
-- Tocar de novo desmarca
+- **Multi-select**: tocar em tags alterna o filtro (múltiplas ao mesmo tempo, AND)
+- Checkmark nas tags ativas
+- Não fecha a tela ao selecionar (permite selecionar várias)
 - **Reordenar**: ícone de arrastar → modo drag-and-drop com `ReorderableListView`
 - Ordem personalizada persistida em `tag_order.json`
-- Ícone para limpar filtro ativo
+- Ícone para limpar todos os filtros ativos
 
 ### Favoritos
 - Toggle via tela de detalhes (coração)
+- Toggle via long press no feed
 - Indicado no feed com coração vermelho
 
 ### Compartilhar
 - Share nativo Android (WhatsApp, e-mail, etc.)
 - Envia imagem + legenda como texto
+- Disponível no detalhes, no long press do feed
 
 ### Editar
 - Dialog com campos de legenda e tags
 - Mantém a imagem original
+- Disponível no detalhes e no long press do feed
 
 ### Excluir
-- Dialog de confirmação
-- Apaga também o arquivo de imagem
+- **Sem confirm** — exclui direto com "Desfazer" no snackbar (5s)
+- Apaga também o arquivo de imagem e thumbnail
+- "Desfazer" restaura o meme (a imagem precisa ter sido mantida)
 
 ### Tema
 - Light/Dark mode via ícone lua no appbar (MemeProvider.themeMode, persistido em theme_mode.json)
@@ -71,40 +84,44 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Exporta um ZIP contendo memes.json + todas as imagens
 - Importar: seleciona um ZIP (file_picker) e restaura memes + imagens
 - Compartilhamento do ZIP via share nativo (share_plus)
+- Mostra estatísticas do acervo: memes, tags, favoritos, **tamanho total das imagens (MB)**
 - Deps: archive 3.6.1, file_picker 8.3.7
 
 ### Ajuda
 - Botão "?" (help_outline) no appbar
-- Tela "Como usar" com descrição de cada funcionalidade
+- Tela "Como usar" com descrição de cada funcionalidade:
+  - Adicionar, buscar, tags, favoritar, compartilhar, zoom, editar, excluir
+  - Tema escuro, reordenar manual, exportar/importar, long press
 - Nota de privacidade: "Tudo fica salvo no seu celular"
 
 ## Stack Técnica
 - Flutter (Dart), Material 3
 - provider (ChangeNotifier, MVVM)
 - image_picker (galeria/câmera)
+- image 4.3.0 (thumbnails 400px)
 - share_plus (compartilhar)
 - path_provider (armazenamento local)
 - archive 3.6.1 (ZIP export/import)
 - file_picker 8.3.7 (selecionar ZIP p/ importar)
 - uuid (IDs únicos)
 - intl (datas)
-- JSON local (memes.json) + cópia das imagens em docs/memes/
+- JSON local (memes.json) + cópia das imagens em docs/memes/ + thumbs/
 
 ## Arquitetura
 ```
 lib/
 ├── main.dart              # Entry point, tema, provider
 ├── models/
-│   └── meme.dart          # Model + encode/decode JSON
+│   └── meme.dart          # Model + encode/decode JSON + thumbPath
 ├── providers/
-│   └── meme_provider.dart # Estado global (CRUD, busca, tags, filter)
+│   └── meme_provider.dart # Estado global (CRUD, busca, tags multi, filter, thumb)
 └── screens/
-    ├── feed_screen.dart   # Grid + appbar + FAB
+    ├── feed_screen.dart   # Grid + appbar + FAB + long press + reorder
     ├── add_meme_screen.dart # Seleção múltipla + formulário
-    ├── detail_screen.dart   # Zoom + ações
-    ├── tags_screen.dart     # Lista de tags
+    ├── detail_screen.dart   # Zoom + ações + delete com undo
+    ├── tags_screen.dart     # Lista de tags multi-select
     ├── import_export_screen.dart # Exportar/Importar backup ZIP
-    └── help_screen.dart     # Ajuda
+    └── help_screen.dart     # Ajuda completa
 ```
 
 ## Instalação

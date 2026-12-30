@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart' as uuid;
 import 'package:archive/archive.dart';
@@ -14,25 +15,47 @@ class MemeProvider extends ChangeNotifier {
   final _uuid = uuid.Uuid();
   late final Directory _dir;
   late final File _dbFile;
+  late final Directory _thumbDir;
 
   List<Meme> _memes = [];
   String _searchQuery = '';
-  String? _activeTag;
+  final Set<String> _activeTags = {};
   SortMode _sortMode = SortMode.dateDesc;
   List<String> _tagOrder = [];
   ThemeMode _themeMode = ThemeMode.light;
 
   List<Meme> get memes => _memes;
   String get searchQuery => _searchQuery;
-  String? get activeTag => _activeTag;
+  Set<String> get activeTags => Set.unmodifiable(_activeTags);
+  String? get activeTag => _activeTags.length == 1 ? _activeTags.first : null;
   SortMode get sortMode => _sortMode;
   List<String> get tagOrder => List.unmodifiable(_tagOrder);
   ThemeMode get themeMode => _themeMode;
 
+  int get totalImageBytes {
+    int total = 0;
+    for (final m in _memes) {
+      final f = File(m.imagePath);
+      if (f.existsSync()) total += f.lengthSync();
+    }
+    return total;
+  }
+
+  static String _fmtBytes(int b) {
+    if (b < 1024) return '$b B';
+    if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(1)} KB';
+    return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  String get totalSizeLabel => _fmtBytes(totalImageBytes);
+
   List<Meme> get filtered {
     var result = _memes;
-    if (_activeTag != null) {
-      result = result.where((m) => m.tags.contains(_activeTag)).toList();
+    // Multi-tag: meme precisa ter TODAS as tags ativas (AND)
+    if (_activeTags.isNotEmpty) {
+      result = result
+          .where((m) => _activeTags.every((t) => m.tags.contains(t)))
+          .toList();
     }
     if (_searchQuery.isNotEmpty) {
       final q = _searchQuery.toLowerCase();
@@ -52,7 +75,8 @@ class MemeProvider extends ChangeNotifier {
       case SortMode.captionAZ:
         return result
             .toList()
-          ..sort((a, b) => a.caption.toLowerCase().compareTo(b.caption.toLowerCase()));
+          ..sort((a, b) =>
+              a.caption.toLowerCase().compareTo(b.caption.toLowerCase()));
       case SortMode.manual:
         return result
             .toList()
@@ -70,17 +94,13 @@ class MemeProvider extends ChangeNotifier {
     for (final m in _memes) {
       set.addAll(m.tags);
     }
-    // Manter ordem personalizada; tags novas vão ao fim em ordem alfabética
     final ordered = <String>[];
     for (final t in _tagOrder) {
       if (set.contains(t)) ordered.add(t);
     }
     for (final t in set) {
-      if (!_tagOrder.contains(t)) {
-        ordered.add(t);
-      }
+      if (!_tagOrder.contains(t)) ordered.add(t);
     }
-    // Tags não ordenadas: alfabética
     final unsorted = ordered
         .where((t) => !_tagOrder.contains(t))
         .toList()
@@ -99,6 +119,12 @@ class MemeProvider extends ChangeNotifier {
       _applyManualOrder();
     }
     _persist();
+    notifyListeners();
+  }
+
+  // Keep manual order even after exiting reorder mode
+  void finishManualReorder() {
+    // Just notify — the order is already saved
     notifyListeners();
   }
 
@@ -197,7 +223,6 @@ class MemeProvider extends ChangeNotifier {
   }
 
   void _applyManualOrder() {
-    // Ordenar por data desc e atribuir manualOrder sequencial
     final sorted = _memes.toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     for (int i = 0; i < sorted.length; i++) {
@@ -222,7 +247,6 @@ class MemeProvider extends ChangeNotifier {
     if (oldIdx == -1 || newIdx == -1) return;
     final item = _memes.removeAt(oldIdx);
     _memes.insert(newIdx > oldIdx ? newIdx - 1 : newIdx, item);
-    // Reindexar todos
     for (int i = 0; i < _memes.length; i++) {
       if (_memes[i].manualOrder != i) {
         _memes[i] = _memes[i].copyWith(manualOrder: i);
@@ -241,7 +265,6 @@ class MemeProvider extends ChangeNotifier {
   }
 
   void initReorderMode() {
-    // Garantir que _tagOrder tenha todas as tags atuais
     final currentTags = <String>{};
     for (final m in _memes) {
       currentTags.addAll(m.tags);
@@ -265,12 +288,22 @@ class MemeProvider extends ChangeNotifier {
     if (!_dir.existsSync()) {
       _dir.createSync(recursive: true);
     }
+    _thumbDir = Directory('${_dir.path}/thumbs');
+    if (!_thumbDir.existsSync()) {
+      _thumbDir.createSync(recursive: true);
+    }
     _dbFile = File('${appDir.path}/memes.json');
     if (_dbFile.existsSync()) {
       _memes = Meme.decodeList(_dbFile.readAsStringSync());
     }
     _loadTagOrder();
     _loadThemeMode();
+    // Generate thumbnails for existing memes that don't have one
+    for (final m in _memes) {
+      if (!File(m.thumbPath).existsSync()) {
+        _generateThumbnail(m.imagePath, m.id);
+      }
+    }
     notifyListeners();
   }
 
@@ -297,7 +330,6 @@ class MemeProvider extends ChangeNotifier {
 
   Future<void> _persist() async {
     await _dbFile.writeAsString(Meme.encodeList(_memes), flush: true);
-    // Persistir ordem de tags
     final tagOrderFile = File('${_dir.path}/tag_order.json');
     await tagOrderFile.writeAsString(_tagOrder.join(','), flush: true);
   }
@@ -318,6 +350,23 @@ class MemeProvider extends ChangeNotifier {
     }
   }
 
+  /// Generate a 400px thumbnail from the original image
+  void _generateThumbnail(String imagePath, String memeId) {
+    try {
+      final file = File(imagePath);
+      if (!file.existsSync()) return;
+      final data = img.decodeImage(file.readAsBytesSync());
+      if (data == null) return;
+      final thumb = img.copyResize(data, width: 400);
+      final ext = p.extension(imagePath).replaceFirst('.', '');
+      final safeExt = (ext == 'png' || ext == 'webp') ? ext : 'jpg';
+      final out = File('${_thumbDir.path}/${memeId}_400.$safeExt');
+      out.writeAsBytesSync(img.encodeJpg(thumb, quality: 80));
+    } catch (_) {
+      // Non-fatal: feed falls back to original image
+    }
+  }
+
   Future<String> addMeme({
     required String sourceImage,
     String caption = '',
@@ -334,6 +383,8 @@ class MemeProvider extends ChangeNotifier {
     if (src.existsSync()) {
       await src.copy(dest.path);
     }
+    // Generate thumbnail
+    _generateThumbnail(dest.path, id);
     final meme = Meme(
       id: id,
       imagePath: dest.path,
@@ -360,12 +411,24 @@ class MemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteMeme(String id) async {
+  /// Delete meme, returns the deleted meme for undo
+  Meme? deleteMeme(String id) {
     final idx = _memes.indexWhere((m) => m.id == id);
-    if (idx == -1) return;
-    final file = File(_memes[idx].imagePath);
+    if (idx == -1) return null;
+    final meme = _memes[idx];
+    final file = File(meme.imagePath);
     if (file.existsSync()) file.deleteSync();
+    final thumb = File(meme.thumbPath);
+    if (thumb.existsSync()) thumb.deleteSync();
     _memes.removeAt(idx);
+    _persist();
+    notifyListeners();
+    return meme;
+  }
+
+  /// Restore a deleted meme (undo)
+  Future<void> restoreMeme(Meme meme) async {
+    _memes.add(meme);
     await _persist();
     notifyListeners();
   }
@@ -378,8 +441,28 @@ class MemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setActiveTag(String? tag) {
-    _activeTag = tag;
+  /// Toggle a tag in the multi-select filter
+  void toggleTag(String tag) {
+    if (_activeTags.contains(tag)) {
+      _activeTags.remove(tag);
+    } else {
+      _activeTags.add(tag);
+    }
     notifyListeners();
   }
+
+  /// Set a single active tag (replaces all)
+  void setActiveTag(String? tag) {
+    _activeTags.clear();
+    if (tag != null) _activeTags.add(tag);
+    notifyListeners();
+  }
+
+  /// Clear all tag filters
+  void clearTags() {
+    _activeTags.clear();
+    notifyListeners();
+  }
+
+  bool isTagActive(String tag) => _activeTags.contains(tag);
 }

@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:file_picker/file_picker.dart';
@@ -125,6 +124,8 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
                                 .where((m) => m.favorite)
                                 .length
                                 .toString()),
+                        _stat(theme, 'Tamanho das imagens',
+                            provider.totalSizeLabel),
                       ],
                     ),
                   ),
@@ -203,7 +204,7 @@ class _ImportExportScreenState extends State<ImportExportScreen> {
           Text(
               value,
               style:
-                  theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold)),
+                 theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.bold)),
         ],
       ),
     );

@@ -43,11 +43,11 @@ class _TagsScreenState extends State<TagsScreen> {
                 setState(() => _reorderMode = true);
               },
             ),
-            if (provider.activeTag != null)
+            if (provider.activeTags.isNotEmpty)
               IconButton(
                 icon: const Icon(Icons.filter_alt_off),
                 tooltip: 'Limpar filtro',
-                onPressed: () => provider.setActiveTag(null),
+                onPressed: provider.clearTags,
               ),
           ],
         ],
@@ -120,7 +120,7 @@ class _TagsScreenState extends State<TagsScreen> {
       itemBuilder: (context, i) {
         final tag = tags[i];
         final count = provider.tagCount(tag);
-        final isActive = provider.activeTag == tag;
+        final isActive = provider.isTagActive(tag);
         return Card(
           margin: const EdgeInsets.symmetric(vertical: 4),
           child: ListTile(
@@ -147,12 +147,15 @@ class _TagsScreenState extends State<TagsScreen> {
                     style: theme.textTheme.bodySmall
                         ?.copyWith(color: Colors.grey)),
                 const SizedBox(width: 4),
-                Icon(Icons.chevron_right, color: Colors.grey),
+                if (isActive)
+                  const Icon(Icons.check_circle,
+                      size: 18, color: Colors.green)
+                else
+                  const Icon(Icons.chevron_right, color: Colors.grey),
               ],
             ),
             onTap: () {
-              provider.setActiveTag(isActive ? null : tag);
-              if (!isActive) Navigator.pop(context);
+              provider.toggleTag(tag);
             },
           ),
         );

@@ -63,7 +63,7 @@ class _DetailScreenState extends State<DetailScreen> {
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Excluir',
-            onPressed: () => _confirmDelete(context, provider, meme),
+            onPressed: () => _delete(context, provider, meme),
           ),
         ],
       ),
@@ -101,9 +101,10 @@ class _DetailScreenState extends State<DetailScreen> {
                     children: meme.tags.map((t) {
                       return ActionChip(
                         label: Text(t),
+                        backgroundColor:
+                            provider.isTagActive(t) ? colorScheme.primary : null,
                         onPressed: () {
-                          provider.setActiveTag(t);
-                          Navigator.pop(context);
+                          provider.toggleTag(t);
                         },
                       );
                     }).toList(),
@@ -174,30 +175,19 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
-  void _confirmDelete(
-      BuildContext context, MemeProvider provider, Meme meme) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Excluir meme?'),
-        content: const Text('Esta ação não pode ser desfeita.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
+  void _delete(BuildContext context, MemeProvider provider, Meme meme) {
+    final deletedMeme = provider.deleteMeme(meme.id);
+    Navigator.pop(context);
+    if (deletedMeme != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Meme excluído'),
+          action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () => provider.restoreMeme(deletedMeme),
           ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-                backgroundColor: Colors.red),
-            onPressed: () {
-              provider.deleteMeme(meme.id);
-              Navigator.pop(ctx);
-              if (context.mounted) Navigator.pop(context);
-            },
-            child: const Text('Excluir'),
-          ),
-        ],
-      ),
-    );
+        ),
+      );
+    }
   }
 }

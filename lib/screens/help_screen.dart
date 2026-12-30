@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../providers/meme_provider.dart';
 
 class HelpScreen extends StatelessWidget {
   const HelpScreen({super.key});
@@ -81,6 +79,12 @@ class HelpScreen extends StatelessWidget {
               'Na tela de detalhes, toque no lixeira para excluir o meme (a imagem é apagada também).'),
           item(Icons.dark_mode, 'Tema escuro',
               'Toque na lua no topo para alternar entre tema claro e escuro.'),
+          item(Icons.drag_handle, 'Reordenar manual',
+              'Toque no ícone de ordenar (↑↓) e escolha "Manual". Os cards ficam com alça de arrastar - toque e arraste para reordenar. Toque no X para concluir.'),
+          item(Icons.file_download, 'Exportar/Importar',
+              'Toque no ícone de trocar (⇅) para exportar um ZIP com todo o acervo ou importar um backup existente.'),
+          item(Icons.touch_app, 'Long press no feed',
+              'Segure um card no feed para abrir ações rápidas: favoritar, compartilhar, editar ou excluir (com desfazer).'),
           const SizedBox(height: 32),
           Container(
             padding: const EdgeInsets.all(12),

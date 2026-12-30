@@ -11,6 +11,7 @@ import 'tags_screen.dart';
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key});
+
   @override
   State<FeedScreen> createState() => _FeedScreenState();
 }
@@ -102,9 +103,130 @@ class _FeedScreenState extends State<FeedScreen> {
   void _exitReorder() {
     final provider = context.read<MemeProvider>();
     setState(() => _reorderMode = false);
-    provider.setSortMode(SortMode.dateDesc);
+    // Keep SortMode.manual — do NOT reset to dateDesc.
+    provider.finishManualReorder();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Ordem salva!')),
+    );
+  }
+
+  void _showMemeActions(BuildContext context, Meme meme) {
+    final provider = context.read<MemeProvider>();
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                meme.caption.isNotEmpty ? meme.caption : 'Meme',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            ListTile(
+              leading: Icon(
+                meme.favorite ? Icons.favorite : Icons.favorite_border,
+                color: meme.favorite ? Colors.red : null,
+              ),
+              title: Text(meme.favorite ? 'Desfavoritar' : 'Favoritar'),
+              onTap: () {
+                provider.toggleFavorite(meme.id);
+                Navigator.pop(ctx);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.share),
+              title: const Text('Compartilhar'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showShareSheet(context, meme);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Editar'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => DetailScreen(memeId: meme.id)),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: Colors.red),
+              title: const Text('Excluir', style: TextStyle(color: Colors.red)),
+              onTap: () {
+                Navigator.pop(ctx);
+                final deleted = provider.deleteMeme(meme.id);
+                if (deleted != null && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                          deleted.caption.isNotEmpty ? 'Excluído: ${deleted.caption}' : 'Meme excluído'),
+                      duration: const Duration(seconds: 5),
+                      action: SnackBarAction(
+                        label: 'Desfazer',
+                        onPressed: () {
+                          provider.restoreMeme(deleted);
+                        },
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showShareSheet(BuildContext context, Meme meme) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Compartilhando: ${meme.imagePath}'),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  Widget _buildFilterChip() {
+    final provider = context.watch<MemeProvider>();
+    final tags = provider.activeTags;
+    if (tags.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              'Filtrando: ${tags.join(', ')}',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              maxLines: 1,
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 16),
+            tooltip: 'Limpar filtro',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => provider.clearTags(),
+          ),
+        ],
+      ),
     );
   }
 
@@ -113,7 +235,7 @@ class _FeedScreenState extends State<FeedScreen> {
     final provider = context.watch<MemeProvider>();
     final memes = provider.filtered;
     final theme = Theme.of(context);
-    final isManual = provider.sortMode == SortMode.manual;
+    final isManual = provider.sortMode == SortMode.manual && _reorderMode;
 
     return Scaffold(
       appBar: _showSearch
@@ -155,6 +277,8 @@ class _FeedScreenState extends State<FeedScreen> {
                     )
                   : null,
               actions: [
+                if (provider.activeTags.isNotEmpty)
+                  _buildFilterChip(),
                 if (!isManual)
                   IconButton(
                     icon: const Icon(Icons.sort),
@@ -229,7 +353,7 @@ class _FeedScreenState extends State<FeedScreen> {
               ),
             )
           : isManual
-              ? _buildReorderableGrid(memes, provider)
+              ? _buildReorderableList(memes, provider)
               : GridView.builder(
                   padding: const EdgeInsets.all(8),
                   gridDelegate:
@@ -253,207 +377,202 @@ class _FeedScreenState extends State<FeedScreen> {
     );
   }
 
-  Widget _buildReorderableGrid(List<Meme> memes, MemeProvider provider) {
-    return ReorderableGridView(
+  /// Single-column list with real drag-and-drop reorder behavior
+  Widget _buildReorderableList(List<Meme> memes, MemeProvider provider) {
+    return ReorderableListView.builder(
       padding: const EdgeInsets.all(8),
-      crossAxisCount: 2,
-      childAspectRatio: 0.75,
-      crossAxisSpacing: 8,
-      mainAxisSpacing:  8,
+      header: const SizedBox(height: 0),
       itemCount: memes.length,
       onReorder: (oldIndex, newIndex) {
         provider.reorderMeme(memes[oldIndex].id, memes[newIndex].id);
       },
-      itemBuilder: (context, i) => ReorderableItem(
+      itemBuilder: (context, i) => _ReorderableTile(
         key: ValueKey(memes[i].id),
-        child: _MemeCard(
-          meme: memes[i],
-          reorderable: true,
-        ),
+        meme: memes[i],
       ),
     );
   }
 }
 
-/// GridView com suporte a ReorderableDragStartListener
-class ReorderableGridView extends StatelessWidget {
-  final EdgeInsets padding;
-  final int crossAxisCount;
-  final double childAspectRatio;
-  final double crossAxisSpacing;
-  final double mainAxisSpacing;
-  final int itemCount;
-  final Function(int oldIndex, int newIndex) onReorder;
-  final Widget Function(BuildContext, int) itemBuilder;
+/// Single tile in the manual reorder list — thumbnail + caption + drag handle
+class _ReorderableTile extends StatelessWidget {
+  final Meme meme;
 
-  const ReorderableGridView({
-    required this.padding,
-    required this.crossAxisCount,
-    required this.childAspectRatio,
-    required this.crossAxisSpacing,
-    required this.mainAxisSpacing,
-    required this.itemCount,
-    required this.onReorder,
-    required this.itemBuilder,
-  });
+  const _ReorderableTile({super.key, required this.meme});
 
   @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      padding: padding,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        childAspectRatio: childAspectRatio,
-        crossAxisSpacing: crossAxisSpacing,
-        mainAxisSpacing: mainAxisSpacing,
-      ),
-      itemCount: itemCount,
-      itemBuilder: (context, i) => ReorderableDragStartListener(
-        index: i,
-        child: itemBuilder(context, i),
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final thumbFile = File(meme.thumbPath);
+    final imagePath = thumbFile.existsSync() ? meme.thumbPath : meme.imagePath;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      child: Row(
+        children: [
+          // Drag handle
+          Container(
+            padding: const EdgeInsets.all(8),
+            color: colorScheme.surfaceContainerHighest,
+            child: Icon(Icons.drag_handle,
+                size: 20, color: colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(width: 8),
+          // Thumbnail
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 64,
+              height: 64,
+              child: Image.file(
+                File(imagePath),
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  color: colorScheme.surfaceContainerHighest,
+                  child: Icon(Icons.broken_image,
+                      size: 24, color: colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          // Caption
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  meme.caption.isNotEmpty ? meme.caption : '(sem legenda)',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
+                if (meme.favorite)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Icon(Icons.favorite,
+                        size: 16, color: colorScheme.error),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
-  }
-}
-
-/// Wrapper para permitir arrastar em grid
-class ReorderableItem extends StatelessWidget {
-  final Widget child;
-
-  const ReorderableItem({super.key, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return child;
   }
 }
 
 class _MemeCard extends StatelessWidget {
   final Meme meme;
-  final bool reorderable;
 
-  const _MemeCard({required this.meme, this.reorderable = false});
+  const _MemeCard({required this.meme});
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<MemeProvider>();
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+
+    // Use thumbnail if it exists, fall back to original image
+    final thumbFile = File(meme.thumbPath);
+    final imagePath =
+        thumbFile.existsSync() ? meme.thumbPath : meme.imagePath;
+
     return Card(
       clipBehavior: Clip.antiAlias,
-      elevation: reorderable ? 8 : 2,
+      elevation: 2,
       child: InkWell(
         onTap: () {
-          if (reorderable) return;
           Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => DetailScreen(memeId: meme.id)),
           );
         },
-        child: Stack(
+        onLongPress: () {
+          (context.findAncestorStateOfType<_FeedScreenState>())?._showMemeActions(
+            context, meme);
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Positioned.fill(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Expanded(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image.file(
-                          File(meme.imagePath),
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, _) => Container(
-                            color: colorScheme.surfaceContainerHighest,
-                            child: const Icon(Icons.broken_image, size: 48),
-                          ),
+                  Image.file(
+                    File(imagePath),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      color: colorScheme.surfaceContainerHighest,
+                      child: Icon(Icons.broken_image,
+                          size: 48, color: colorScheme.onSurfaceVariant),
+                    ),
+                  ),
+                  if (meme.favorite)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(20),
                         ),
-                        if (meme.favorite)
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.black54,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: const Icon(Icons.favorite,
-                                  color: Colors.red, size: 18),
-                            ),
-                          ),
-                      ],
+                        child: const Icon(Icons.favorite,
+                            color: Colors.red, size: 18),
+                      ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (meme.caption.isNotEmpty)
-                          Text(
-                            meme.caption,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        if (meme.tags.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Row(
-                              children: meme.tags.take(2).map((t) {
-                                return InkWell(
-                                  onTap: () {
-                                    final currentTag = provider.activeTag;
-                                    provider.setActiveTag(
-                                        currentTag == t ? null : t);
-                                  },
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    margin: const EdgeInsets.only(right: 4),
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: provider.activeTag == t
-                                          ? colorScheme.primary
-                                          : colorScheme.primaryContainer,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      t,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                              color: provider.activeTag == t
-                                                  ? colorScheme.onPrimary
-                                                  : colorScheme
-                                                      .onPrimaryContainer),
-                                    ),
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ),
-            if (reorderable)
-              Positioned(
-                top: 4,
-                left: 4,
-                child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: Colors.black54,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Icon(Icons.drag_handle,
-                      color: Colors.white, size: 20),
-                ),
+            Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (meme.caption.isNotEmpty)
+                    Text(
+                      meme.caption,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  if (meme.tags.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: meme.tags.take(3).map((t) {
+                          final active = provider.isTagActive(t);
+                          return InkWell(
+                            onTap: () => provider.toggleTag(t),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              margin: const EdgeInsets.only(right: 4),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? colorScheme.primary
+                                    : colorScheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                t,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                    color: active
+                                        ? colorScheme.onPrimary
+                                        : colorScheme.onPrimaryContainer),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                ],
               ),
+            ),
           ],
         ),
       ),
