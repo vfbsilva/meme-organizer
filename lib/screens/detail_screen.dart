@@ -1,0 +1,203 @@
+import 'dart:io';
+import 'package:cross_file/cross_file.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart' as share;
+import '../models/meme.dart';
+import '../providers/meme_provider.dart';
+
+class DetailScreen extends StatefulWidget {
+  final String memeId;
+  const DetailScreen({super.key, required this.memeId});
+
+  @override
+  State<DetailScreen> createState() => _DetailScreenState();
+}
+
+class _DetailScreenState extends State<DetailScreen> {
+  final _ctrl = TransformationController();
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<MemeProvider>();
+    final meme = provider.memes
+        .where((m) => m.id == widget.memeId)
+        .cast<Meme?>()
+        .firstWhere((m) => m != null, orElse: () => null);
+
+    if (meme == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Meme removido')),
+        body: const Center(child: Text('Este meme não existe mais.')),
+      );
+    }
+
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Detalhes'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share),
+            tooltip: 'Compartilhar',
+            onPressed: () => share.Share.shareXFiles(
+              [XFile(meme.imagePath)],
+              text: meme.caption,
+            ),
+          ),
+          IconButton(
+            icon: Icon(meme.favorite
+                ? Icons.favorite
+                : Icons.favorite_border),
+            color: meme.favorite ? Colors.red : null,
+            tooltip: 'Favoritar',
+            onPressed: () => provider.toggleFavorite(meme.id),
+          ),
+          IconButton(
+            icon: const Icon(Icons.edit),
+            tooltip: 'Editar',
+            onPressed: () => _showEditDialog(context, provider, meme),
+          ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Excluir',
+            onPressed: () => _confirmDelete(context, provider, meme),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: InteractiveViewer(
+              transformationController: _ctrl,
+              minScale: 1.0,
+              maxScale: 4.0,
+              child: Center(
+                child: Image.file(
+                  File(meme.imagePath),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, _) => const Icon(
+                    Icons.broken_image, size: 64),
+                ),
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(16),
+            color: colorScheme.surface,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (meme.caption.isNotEmpty) ...[
+                  Text(meme.caption, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                ],
+                if (meme.tags.isNotEmpty) ...[
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: meme.tags.map((t) {
+                      return ActionChip(
+                        label: Text(t),
+                        onPressed: () {
+                          provider.setActiveTag(t);
+                          Navigator.pop(context);
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Text(
+                  'Adicionado em ${meme.createdAt.toLocal()
+                      .toString().split('.')[0]}',
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: Colors.grey),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditDialog(
+      BuildContext context, MemeProvider provider, Meme meme) {
+    final captionCtrl = TextEditingController(text: meme.caption);
+    final tagsCtrl =
+        TextEditingController(text: meme.tags.join(', '));
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Editar meme'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: captionCtrl,
+              decoration: const InputDecoration(labelText: 'Legenda'),
+              maxLines: 3,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: tagsCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Tags',
+                helperText: 'Separe por vírgulas',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final tags = tagsCtrl.text
+                  .split(',')
+                  .map((t) => t.trim())
+                  .where((t) => t.isNotEmpty)
+                  .toList();
+              provider.updateMeme(meme.id,
+                  caption: captionCtrl.text, tags: tags);
+              Navigator.pop(ctx);
+            },
+            child: const Text('Salvar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDelete(
+      BuildContext context, MemeProvider provider, Meme meme) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir meme?'),
+        content: const Text('Esta ação não pode ser desfeita.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: Colors.red),
+            onPressed: () {
+              provider.deleteMeme(meme.id);
+              Navigator.pop(ctx);
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+  }
+}

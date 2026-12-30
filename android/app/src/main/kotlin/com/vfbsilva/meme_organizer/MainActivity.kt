@@ -1,0 +1,5 @@
+package com.vfbsilva.meme_organizer
+
+import io.flutter.embedding.android.FlutterActivity
+
+class MainActivity : FlutterActivity()
