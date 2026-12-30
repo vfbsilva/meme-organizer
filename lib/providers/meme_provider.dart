@@ -8,10 +8,12 @@ import 'package:uuid/uuid.dart' as uuid;
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 import 'package:crypto/crypto.dart';
+import 'dart:async';
 import 'package:google_mlkit_commons/google_mlkit_commons.dart'
     as mlkit_commons;
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart'
     as mlkit;
+import 'package:permission_handler/permission_handler.dart';
 import '../models/meme.dart';
 import '../models/smart_folder.dart';
 
@@ -499,6 +501,73 @@ class MemeProvider extends ChangeNotifier {
     // Run OCR in the background (does not block import).
     _runOcr(id, dest.path);
     return dest.path;
+  }
+
+  /// Pull a JSON list of {path, tag} from a file in the app's documents dir
+  /// and import every image that exists. Used by `importFromGallery`.
+  /// Returns (imported, skipped).
+  Future<({int imported, int skipped})> importFromGallery() async {
+    // Request runtime storage permission (Android 13+). If the user denies,
+    // the external paths won't be readable and everything will be skipped.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final status = await Permission.photos.request();
+      if (status.isDenied || status.isPermanentlyDenied) {
+        return (imported: 0, skipped: 0);
+      }
+    }
+    final reqPath = File(
+        '${_appDirPath}/gallery_import.json');
+    if (!reqPath.existsSync()) return (imported: 0, skipped: 0);
+    final List raw;
+    try {
+      raw = jsonDecode(reqPath.readAsStringSync()) as List;
+    } catch (_) {
+      return (imported: 0, skipped: 0);
+    }
+    // Index existing images by MD5 so we don't re-import duplicates.
+    final seen = <String, bool>{};
+    for (final m in _memes) {
+      if (m.isTrashed) continue;
+      final f = File(m.imagePath);
+      if (!f.existsSync()) continue;
+      try {
+        seen[md5.convert(f.readAsBytesSync()).toString()] = true;
+      } catch (_) {}
+    }
+    var imported = 0;
+    var skipped = 0;
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final path = item['path'] as String? ?? '';
+      final tag = (item['tag'] as String?) ?? '';
+      final src = File(path);
+      if (path.isEmpty || !src.existsSync()) {
+        skipped++;
+        continue;
+      }
+      try {
+        final hash = md5.convert(src.readAsBytesSync()).toString();
+        if (seen.containsKey(hash)) {
+          skipped++;
+          continue;
+        }
+        seen[hash] = true;
+        final tags = tag.isEmpty ? const <String>[] : [tag];
+        final caption = p.basename(path);
+        // addMeme copies the file and (best-effort) generates a thumbnail.
+        // _generateThumbnail already no-ops on GIF (the image: ^4.3.0
+        // decoder cannot read them), so GIFs import fine without a thumb.
+        await addMeme(sourceImage: path, caption: caption, tags: tags);
+        imported++;
+      } catch (_) {
+        skipped++;
+      }
+    }
+    // Clean up the request file so a re-tap doesn't re-import.
+    try {
+      reqPath.deleteSync();
+    } catch (_) {}
+    return (imported: imported, skipped: skipped);
   }
 
   /// Run on-device text recognition on [imagePath] and store the result in

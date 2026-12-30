@@ -82,6 +82,20 @@ class _FeedScreenState extends State<FeedScreen> {
     setState(() => _showSearch = true);
   }
 
+  Future<void> _importGallery() async {
+    final provider = context.read<MemeProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+        .showSnackBar(const SnackBar(content: Text('Importando da galeria…')));
+    final result = await provider.importFromGallery();
+    if (!context.mounted) return;
+    messenger.showSnackBar(SnackBar(
+      content: Text(result.imported == 0
+          ? 'Nada para importar (arquivo de requisição ausente ou vazio).'
+          : 'Importados ${result.imported}, pulados ${result.skipped}.'),
+    ));
+  }
+
   void _closeSearch() {
     _searchCtrl.clear();
     context.read<MemeProvider>().setSearchQuery('');
@@ -448,6 +462,12 @@ class _FeedScreenState extends State<FeedScreen> {
                     icon: const Icon(Icons.delete_outline),
                     tooltip: 'Lixeira',
                     onPressed: () => Navigator.pushNamed(context, '/trash'),
+                  ),
+                if (!isManual)
+                  IconButton(
+                    icon: const Icon(Icons.import_export),
+                    tooltip: 'Importar da galeria',
+                    onPressed: () => _importGallery(),
                   ),
                 IconButton(
                   icon: Icon(
