@@ -8,14 +8,8 @@ Future<void> main() async {
   runApp(const MemeOrganizerApp());
 }
 
-class MemeOrganizerApp extends StatefulWidget {
+class MemeOrganizerApp extends StatelessWidget {
   const MemeOrganizerApp({super.key});
-  @override
-  State<MemeOrganizerApp> createState() => _MemeOrganizerAppState();
-}
-
-class _MemeOrganizerAppState extends State<MemeOrganizerApp> {
-  bool _dark = false;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +34,7 @@ class _MemeOrganizerAppState extends State<MemeOrganizerApp> {
                 brightness: Brightness.dark,
               ),
             ),
-            themeMode: _dark ? ThemeMode.dark : ThemeMode.light,
+            themeMode: provider.themeMode,
             home: const FeedScreen(),
           );
         },

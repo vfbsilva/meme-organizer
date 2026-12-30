@@ -18,7 +18,6 @@ class FeedScreen extends StatefulWidget {
 class _FeedScreenState extends State<FeedScreen> {
   final _searchCtrl = TextEditingController();
   bool _showSearch = false;
-  bool _dark = false;
   bool _reorderMode = false;
 
   @override
@@ -196,9 +195,13 @@ class _FeedScreenState extends State<FeedScreen> {
                     ),
                   ),
                 IconButton(
-                  icon: Icon(_dark ? Icons.light_mode : Icons.dark_mode),
+                  icon: Icon(
+                    provider.themeMode == ThemeMode.dark
+                        ? Icons.light_mode
+                        : Icons.dark_mode,
+                  ),
                   tooltip: 'Alternar tema',
-                  onPressed: () => setState(() => _dark = !_dark),
+                  onPressed: () => provider.toggleThemeMode(),
                 ),
               ],
             ),
@@ -333,6 +336,7 @@ class _MemeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<MemeProvider>();
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     return Card(
@@ -399,20 +403,32 @@ class _MemeCard extends StatelessWidget {
                             padding: const EdgeInsets.only(top: 4),
                             child: Row(
                               children: meme.tags.take(2).map((t) {
-                                return Container(
-                                  margin: const EdgeInsets.only(right: 4),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: colorScheme.primaryContainer,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    t,
-                                    style: theme.textTheme.labelSmall
-                                        ?.copyWith(
-                                            color:
-                                                colorScheme.onPrimaryContainer),
+                                return InkWell(
+                                  onTap: () {
+                                    final currentTag = provider.activeTag;
+                                    provider.setActiveTag(
+                                        currentTag == t ? null : t);
+                                  },
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    margin: const EdgeInsets.only(right: 4),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: provider.activeTag == t
+                                          ? colorScheme.primary
+                                          : colorScheme.primaryContainer,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      t,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                              color: provider.activeTag == t
+                                                  ? colorScheme.onPrimary
+                                                  : colorScheme
+                                                      .onPrimaryContainer),
+                                    ),
                                   ),
                                 );
                               }).toList(),

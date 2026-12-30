@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart' as uuid;
 import 'package:archive/archive.dart';
@@ -19,12 +20,14 @@ class MemeProvider extends ChangeNotifier {
   String? _activeTag;
   SortMode _sortMode = SortMode.dateDesc;
   List<String> _tagOrder = [];
+  ThemeMode _themeMode = ThemeMode.light;
 
   List<Meme> get memes => _memes;
   String get searchQuery => _searchQuery;
   String? get activeTag => _activeTag;
   SortMode get sortMode => _sortMode;
   List<String> get tagOrder => List.unmodifiable(_tagOrder);
+  ThemeMode get themeMode => _themeMode;
 
   List<Meme> get filtered {
     var result = _memes;
@@ -267,7 +270,29 @@ class MemeProvider extends ChangeNotifier {
       _memes = Meme.decodeList(_dbFile.readAsStringSync());
     }
     _loadTagOrder();
+    _loadThemeMode();
     notifyListeners();
+  }
+
+  void _loadThemeMode() {
+    final themeFile = File('${_dir.path}/theme_mode.json');
+    if (themeFile.existsSync()) {
+      _themeMode = themeFile.readAsStringSync().trim() == 'dark'
+          ? ThemeMode.dark
+          : ThemeMode.light;
+    }
+  }
+
+  void toggleThemeMode() {
+    _themeMode = _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+    _persistTheme();
+    notifyListeners();
+  }
+
+  Future<void> _persistTheme() async {
+    final f = File('${_dir.path}/theme_mode.json');
+    await f.writeAsString(_themeMode == ThemeMode.dark ? 'dark' : 'light',
+        flush: true);
   }
 
   Future<void> _persist() async {

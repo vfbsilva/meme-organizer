@@ -32,6 +32,7 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Legenda e tags (tags clicáveis → filtram feed)
 - Data de adição
 - Botões: compartilhar, favoritar, editar, excluir
+- No feed: toque na tag embaixo do meme → filtra o feed por aquela tag
 
 ### Buscar
 - Busca por legenda ou tag
@@ -63,7 +64,14 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Apaga também o arquivo de imagem
 
 ### Tema
-- Light/Dark mode via ícone lua no appbar
+- Light/Dark mode via ícone lua no appbar (MemeProvider.themeMode, persistido em theme_mode.json)
+
+### Exportar/Importar
+- Botão de menu no appbar: "Exportar backup" e "Importar backup"
+- Exporta um ZIP contendo memes.json + todas as imagens
+- Importar: seleciona um ZIP (file_picker) e restaura memes + imagens
+- Compartilhamento do ZIP via share nativo (share_plus)
+- Deps: archive 3.6.1, file_picker 8.3.7
 
 ### Ajuda
 - Botão "?" (help_outline) no appbar
@@ -76,6 +84,8 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - image_picker (galeria/câmera)
 - share_plus (compartilhar)
 - path_provider (armazenamento local)
+- archive 3.6.1 (ZIP export/import)
+- file_picker 8.3.7 (selecionar ZIP p/ importar)
 - uuid (IDs únicos)
 - intl (datas)
 - JSON local (memes.json) + cópia das imagens em docs/memes/
@@ -93,6 +103,7 @@ lib/
     ├── add_meme_screen.dart # Seleção múltipla + formulário
     ├── detail_screen.dart   # Zoom + ações
     ├── tags_screen.dart     # Lista de tags
+    ├── import_export_screen.dart # Exportar/Importar backup ZIP
     └── help_screen.dart     # Ajuda
 ```
 
