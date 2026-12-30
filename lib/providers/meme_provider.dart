@@ -22,7 +22,7 @@ class MemeProvider extends ChangeNotifier {
   final Set<String> _activeTags = {};
   SortMode _sortMode = SortMode.dateDesc;
   List<String> _tagOrder = [];
-  ThemeMode _themeMode = ThemeMode.light;
+  ThemeMode _themeMode = ThemeMode.system;
   final Set<String> _selectedIds = {};
 
   List<Meme> get memes => _memes;
@@ -286,8 +286,10 @@ class MemeProvider extends ChangeNotifier {
   int tagCount(String tag) =>
       _memes.where((m) => m.tags.contains(tag)).length;
 
-  Future<void> init() async {
-    final appDir = await getApplicationDocumentsDirectory();
+  Future<void> init({String? appDirPath}) async {
+    final appDir = appDirPath != null
+        ? Directory(appDirPath)
+        : await getApplicationDocumentsDirectory();
     _dir = Directory('${appDir.path}/memes');
     if (!_dir.existsSync()) {
       _dir.createSync(recursive: true);
@@ -314,25 +316,51 @@ class MemeProvider extends ChangeNotifier {
   void _loadThemeMode() {
     final themeFile = File('${_dir.path}/theme_mode.json');
     if (themeFile.existsSync()) {
-      _themeMode = themeFile.readAsStringSync().trim() == 'dark'
-          ? ThemeMode.dark
-          : ThemeMode.light;
+      final val = themeFile.readAsStringSync().trim();
+      switch (val) {
+        case 'dark':
+          _themeMode = ThemeMode.dark;
+          break;
+        case 'light':
+          _themeMode = ThemeMode.light;
+          break;
+        case 'system':
+        default:
+          _themeMode = ThemeMode.system;
+          break;
+      }
     }
   }
 
   void toggleThemeMode() {
-    _themeMode = _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
+    // Cycle: system → dark → light → system
+    switch (_themeMode) {
+      case ThemeMode.system:
+        _themeMode = ThemeMode.dark;
+        break;
+      case ThemeMode.dark:
+        _themeMode = ThemeMode.light;
+        break;
+      default:
+        _themeMode = ThemeMode.system;
+        break;
+    }
     _persistTheme();
     notifyListeners();
   }
 
   Future<void> _persistTheme() async {
     final f = File('${_dir.path}/theme_mode.json');
-    await f.writeAsString(_themeMode == ThemeMode.dark ? 'dark' : 'light',
-        flush: true);
+    final val = switch (_themeMode) {
+      ThemeMode.dark => 'dark',
+      ThemeMode.light => 'light',
+      _ => 'system',
+    };
+    await f.writeAsString(val, flush: true);
   }
 
   Future<void> _persist() async {
+    if (!_dir.existsSync()) _dir.createSync(recursive: true);
     await _dbFile.writeAsString(Meme.encodeList(_memes), flush: true);
     final tagOrderFile = File('${_dir.path}/tag_order.json');
     await tagOrderFile.writeAsString(_tagOrder.join(','), flush: true);
@@ -404,6 +432,12 @@ class MemeProvider extends ChangeNotifier {
 
   Future<void> updateMeme(String id,
       {String? caption, List<String>? tags, bool? favorite}) async {
+    _updateMemeSync(id, caption: caption, tags: tags, favorite: favorite);
+    await _persist();
+  }
+
+  void _updateMemeSync(String id,
+      {String? caption, List<String>? tags, bool? favorite}) {
     final idx = _memes.indexWhere((m) => m.id == id);
     if (idx == -1) return;
     _memes[idx] = _memes[idx].copyWith(
@@ -411,12 +445,11 @@ class MemeProvider extends ChangeNotifier {
       tags: tags,
       favorite: favorite,
     );
-    await _persist();
     notifyListeners();
   }
 
   /// Delete meme, returns the deleted meme for undo
-  Meme? deleteMeme(String id) {
+  Future<Meme?> deleteMeme(String id) async {
     final idx = _memes.indexWhere((m) => m.id == id);
     if (idx == -1) return null;
     final meme = _memes[idx];
@@ -425,7 +458,7 @@ class MemeProvider extends ChangeNotifier {
     final thumb = File(meme.thumbPath);
     if (thumb.existsSync()) thumb.deleteSync();
     _memes.removeAt(idx);
-    _persist();
+    await _persist();
     notifyListeners();
     return meme;
   }
@@ -437,8 +470,11 @@ class MemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleFavorite(String id) =>
-      updateMeme(id, favorite: !_memes.firstWhere((m) => m.id == id).favorite);
+  Future<void> toggleFavorite(String id) async {
+    final fav = _memes.firstWhere((m) => m.id == id).favorite;
+    _updateMemeSync(id, favorite: !fav);
+    await _persist();
+  }
 
   void setSearchQuery(String q) {
     _searchQuery = q;
@@ -495,7 +531,7 @@ class MemeProvider extends ChangeNotifier {
   }
 
   /// Delete all selected memes; returns them for undo.
-  List<Meme> deleteSelected() {
+  Future<List<Meme>> deleteSelected() async {
     final doomed =
         _memes.where((m) => _selectedIds.contains(m.id)).toList();
     for (final meme in doomed) {
@@ -506,13 +542,13 @@ class MemeProvider extends ChangeNotifier {
       _memes.removeWhere((m) => m.id == meme.id);
     }
     _selectedIds.clear();
-    _persist();
+    await _persist();
     notifyListeners();
     return doomed;
   }
 
   /// Toggle favorite on all selected memes.
-  void toggleFavoriteSelected() {
+  Future<void> toggleFavoriteSelected() async {
     if (_selectedIds.isEmpty) return;
     final anyNotFav = _memes
         .any((m) => _selectedIds.contains(m.id) && !m.favorite);
@@ -521,7 +557,7 @@ class MemeProvider extends ChangeNotifier {
         _memes[i] = _memes[i].copyWith(favorite: anyNotFav);
       }
     }
-    _persist();
+    await _persist();
     notifyListeners();
   }
 
@@ -553,7 +589,7 @@ class MemeProvider extends ChangeNotifier {
   }
 
   /// Remove a tag from ALL memes (not just selected).
-  void removeTagFromAll(String tag) {
+  Future<void> removeTagFromAll(String tag) async {
     for (var i = 0; i < _memes.length; i++) {
       if (_memes[i].tags.contains(tag)) {
         final newTags = List<String>.from(_memes[i].tags)..remove(tag);
@@ -562,7 +598,7 @@ class MemeProvider extends ChangeNotifier {
     }
     // Also remove from active filter if it's there
     _activeTags.remove(tag);
-    _persist();
+    await _persist();
     notifyListeners();
   }
 

@@ -99,7 +99,11 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - "Desfazer" restaura o meme (a imagem precisa ter sido mantida)
 
 ### Tema
-- Light/Dark mode via ícone lua no appbar (MemeProvider.themeMode, persistido em theme_mode.json)
+- **Dark mode automático** (3 estados): `ThemeMode.system` → `dark` → `light` → `system` (ciclo ao tocar no ícone)
+- Default: `ThemeMode.system` (segue o sistema)
+- Ícone dinâmico no appbar: `palette` (system), `dark_mode` (dark), `light_mode` (light)
+- Persistido em `theme_mode.json`
+- Provider expõe `themeMode`, `toggleThemeMode()`, `_persistTheme()`
 
 ### Exportar/Importar
 - Botão de menu no appbar: "Exportar backup" e "Importar backup"
@@ -149,6 +153,13 @@ lib/
 ## Instalação
 - **USB**: `adb install build/app/outputs/flutter-apk/app-release.apk`
 - **APK**: transferir e instalar manualmente (permissão "apps desconhecidos")
+
+## Testes Unitários
+- `flutter test` — 28 testes (5 model + 23 provider)
+- Provider: CRUD, multi-select (delete, favoritar em lote), tags (add/remove/filter/AND/count), theme mode (default/ciclo/persistência), search (caption + tags)
+- Model: roundtrip JSON, defaults, copyWith, UTC timezone
+- Provider recebe `appDirPath` opcional em `init()` para isolar testes de `path_provider`
+- Métodos de mutação (`deleteMeme`, `deleteSelected`, `removeTagFromAll`, `toggleFavorite`, `toggleFavoriteSelected`) retornam `Future` e fazem `await _persist()` para evitar race conditions
 
 ## Build
 - Flutter SDK: `~/Source/flutter`

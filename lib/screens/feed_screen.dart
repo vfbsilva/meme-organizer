@@ -183,8 +183,8 @@ class _FeedScreenState extends State<FeedScreen> {
                 color: meme.favorite ? Colors.red : null,
               ),
               title: Text(meme.favorite ? 'Desfavoritar' : 'Favoritar'),
-              onTap: () {
-                provider.toggleFavorite(meme.id);
+              onTap: () async {
+                await provider.toggleFavorite(meme.id);
                 Navigator.pop(ctx);
               },
             ),
@@ -210,9 +210,9 @@ class _FeedScreenState extends State<FeedScreen> {
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.red),
               title: const Text('Excluir', style: TextStyle(color: Colors.red)),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(ctx);
-                final deleted = provider.deleteMeme(meme.id);
+                final deleted = await provider.deleteMeme(meme.id);
                 if (deleted != null && mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
@@ -322,8 +322,8 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () {
-              provider.removeTagFromAll(tag);
+            onPressed: () async {
+              await provider.removeTagFromAll(tag);
               Navigator.pop(dctx, true);
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -433,11 +433,17 @@ class _FeedScreenState extends State<FeedScreen> {
                   ),
                 IconButton(
                   icon: Icon(
-                    provider.themeMode == ThemeMode.dark
-                        ? Icons.light_mode
-                        : Icons.dark_mode,
+                    switch (provider.themeMode) {
+                      ThemeMode.dark => Icons.light_mode,
+                      ThemeMode.light => Icons.dark_mode,
+                      _ => Icons.brightness_auto,
+                    },
                   ),
-                  tooltip: 'Alternar tema',
+                  tooltip: switch (provider.themeMode) {
+                    ThemeMode.dark => 'Tema escuro (tocar p/ claro)',
+                    ThemeMode.light => 'Tema claro (tocar p/ auto)',
+                    _ => 'Tema automático (tocar p/ escuro)',
+                  },
                   onPressed: () => provider.toggleThemeMode(),
                 ),
               ],
@@ -555,7 +561,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 icon: const Icon(Icons.favorite_border, size: 20),
                 tooltip: 'Favoritar',
                 color: colorScheme.onPrimaryContainer,
-                onPressed: provider.toggleFavoriteSelected,
+                onPressed: () => provider.toggleFavoriteSelected(),
               ),
               // Delete (double confirmation)
               IconButton(
@@ -614,7 +620,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   );
                   if (confirm2 != true) return;
 
-                  final deleted = provider.deleteSelected();
+                  final deleted = await provider.deleteSelected();
                   if (deleted.isNotEmpty && mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(

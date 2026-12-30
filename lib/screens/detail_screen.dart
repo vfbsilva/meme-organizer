@@ -201,8 +201,8 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
-  void _delete(BuildContext context, MemeProvider provider, Meme meme) {
-    final deletedMeme = provider.deleteMeme(meme.id);
+  Future<void> _delete(BuildContext context, MemeProvider provider, Meme meme) async {
+    final deletedMeme = await provider.deleteMeme(meme.id);
     Navigator.pop(context);
     if (deletedMeme != null && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
