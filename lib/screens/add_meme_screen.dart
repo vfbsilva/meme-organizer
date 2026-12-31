@@ -263,32 +263,34 @@ class _AddMemeScreenState extends State<AddMemeScreen> {
   }
 
   Widget _buildEmptyImage(ThemeData theme, ColorScheme colorScheme) {
-    return Container(
-      height: 200,
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: colorScheme.outline,
-          style: BorderStyle.solid,
-        ),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(Icons.add_photo_alternate_outlined, size: 48),
-          const SizedBox(height: 8),
-          Text('Escolha imagens',
-              style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 4),
-          Text(
-
-            'Galeria = múltiplas com mesmas tags\nCâmera = 1 por vez',
-            textAlign: TextAlign.center,
-            style:
-                theme.textTheme.bodySmall?.copyWith(color: Colors.grey),
+    return GestureDetector(
+      onTap: () => _pickMultiImage(ImageSource.gallery),
+      child: Container(
+        height: 200,
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: colorScheme.outline,
+            style: BorderStyle.solid,
           ),
-        ],
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.add_photo_alternate_outlined, size: 48),
+            const SizedBox(height: 8),
+            Text('Escolha imagens',
+                style: theme.textTheme.bodyMedium),
+            const SizedBox(height: 4),
+            Text(
+              'Toque para abrir a galeria\nC\u00e2mera = 1 por vez',
+              textAlign: TextAlign.center,
+              style:
+                  theme.textTheme.bodySmall?.copyWith(color: Colors.grey),
+            ),
+          ],
+        ),
       ),
     );
   }
