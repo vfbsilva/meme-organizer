@@ -209,7 +209,7 @@ class _FeedScreenState extends State<FeedScreen> {
         title: const Text('Reimportar tudo?'),
         content: const Text(
             'Isso limpa TODO o banco de dados do app e reimporta todos os arquivos '
-            'de /sdcard/Pictures/MemeImport/ e /sdcard/Pictures/Memes/ (exceto memeimport_*). '
+            'listados em gallery_import.json (Android/data/com.vfbsilva.meme_organizer/files/). '
             'Os arquivos no celular NÃO serão apagados ou movidos.'),
         actions: [
           TextButton(
