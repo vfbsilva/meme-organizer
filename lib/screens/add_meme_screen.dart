@@ -40,7 +40,7 @@ class _AddMemeScreenState extends State<AddMemeScreen> {
       maxWidth: 1920,
       imageQuality: 85,
     );
-    if (xfiles != null && xfiles.isNotEmpty) {
+    if (xfiles.isNotEmpty) {
       setState(() => _images = xfiles);
     }
   }

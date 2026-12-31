@@ -41,6 +41,7 @@ class MemeProvider extends ChangeNotifier {
   List<Meme>? _filteredCache;
   List<String>? _allTagsCache;
   int? _totalImageBytesCache;
+  Map<String, int>? _tagCountsCache;
   final Set<String> _existingThumbs = {};
   bool _disposed = false;
   mlkit.TextRecognizer? _ocrRecognizer;
@@ -111,6 +112,7 @@ class MemeProvider extends ChangeNotifier {
     _filteredCache = null;
     _allTagsCache = null;
     _totalImageBytesCache = null;
+    _tagCountsCache = null;
   }
 
   List<Meme> get memes => _memes;
@@ -278,19 +280,13 @@ class MemeProvider extends ChangeNotifier {
   String get exportPath => '${_dir.path}/memes_export.zip';
 
   Future<String> exportArchive() async {
-    final outDir = Directory('${_dir.path}/meme_export_tmp');
-    if (outDir.existsSync()) outDir.deleteSync(recursive: true);
-    outDir.createSync(recursive: true);
-
-    final imgDir = Directory('${outDir.path}/images');
-    imgDir.createSync(recursive: true);
-
     final exportData = <Map<String, dynamic>>[];
+    final files = <({String srcPath, String relPath})>[];
     for (final meme in _memes) {
-      final srcFile = File(meme.imagePath);
-      final relPath = 'images/${p.basename(meme.imagePath)}';
-      if (srcFile.existsSync()) {
-        srcFile.copySync('${imgDir.path}/${p.basename(meme.imagePath)}');
+      final srcPath = meme.imagePath;
+      final relPath = 'images/${p.basename(srcPath)}';
+      if (File(srcPath).existsSync()) {
+        files.add((srcPath: srcPath, relPath: relPath));
       }
       exportData.add({
         ...meme.toJson(),
@@ -300,11 +296,10 @@ class MemeProvider extends ChangeNotifier {
     final dbBytes = utf8.encode(jsonEncode(exportData));
     final tagOrderBytes = utf8.encode(jsonEncode(_tagOrder));
 
-    // Zip the whole export off the UI thread (no readAsBytesSync on images).
+    // Zip the whole export off the UI thread (no temp copies of images).
     final outputPath = exportPath;
     await Isolate.run(() => _exportArchiveWorker(
-        outDir.path, imgDir.path, outputPath, dbBytes, tagOrderBytes));
-    outDir.deleteSync(recursive: true);
+        outputPath, files, dbBytes, tagOrderBytes));
     return outputPath;
   }
 
@@ -429,9 +424,6 @@ class MemeProvider extends ChangeNotifier {
     _tagOrder = updated;
     _invalidateMemesCache();
   }
-
-  int tagCount(String tag) =>
-      _memes.where((m) => m.tags.contains(tag)).length;
 
   Future<void> init({String? appDirPath}) async {
     final appDir = appDirPath != null
@@ -1137,11 +1129,17 @@ class MemeProvider extends ChangeNotifier {
 
   /// Count how many memes have a given tag (excludes trash).
   int countMemesWithTag(String tag) {
-    int count = 0;
+    final cache = _tagCountsCache;
+    if (cache != null) return cache[tag] ?? 0;
+    final counts = <String, int>{};
     for (final m in _memes) {
-      if (!m.isTrashed && m.tags.contains(tag)) count++;
+      if (m.isTrashed) continue;
+      for (final t in m.tags) {
+        counts[t] = (counts[t] ?? 0) + 1;
+      }
     }
-    return count;
+    _tagCountsCache = counts;
+    return counts[tag] ?? 0;
   }
 
   // ── Smart folders ─────────────────────────────────────────────────────
@@ -1158,8 +1156,8 @@ class MemeProvider extends ChangeNotifier {
 
   late final File _foldersFile;
 
-  void _persistSmartFolders() {
-    _foldersFile.writeAsStringSync(SmartFolder.encodeList(_smartFolders));
+  Future<void> _persistSmartFolders() async {
+    await _atomicWrite(_foldersFile, SmartFolder.encodeList(_smartFolders));
   }
 
   Future<void> addSmartFolder({
@@ -1173,7 +1171,7 @@ class MemeProvider extends ChangeNotifier {
       createdAt: DateTime.now(),
     );
     _smartFolders.add(folder);
-    _persistSmartFolders();
+    await _persistSmartFolders();
     _invalidateFilterCache();
     notifyListeners();
   }
@@ -1187,7 +1185,7 @@ class MemeProvider extends ChangeNotifier {
       tags: _smartFolders[idx].tags,
       createdAt: _smartFolders[idx].createdAt,
     );
-    _persistSmartFolders();
+    await _persistSmartFolders();
     _invalidateFilterCache();
     notifyListeners();
   }
@@ -1195,7 +1193,7 @@ class MemeProvider extends ChangeNotifier {
   Future<void> deleteSmartFolder(String id) async {
     _smartFolders.removeWhere((f) => f.id == id);
     if (_activeFolderId == id) _activeFolderId = null;
-    _persistSmartFolders();
+    await _persistSmartFolders();
     _invalidateFilterCache();
     notifyListeners();
   }
@@ -1295,47 +1293,46 @@ Future<Map<String, String>> _hashFilesBySizeWorker(
 Future<String> _hashFileStreaming(String path) =>
     Isolate.run(() async => (await md5.bind(File(path).openRead()).first).toString());
 
-/// Zips [outDir] contents (images + JSON) into [outputPath] inside the isolate.
+/// Zips the given files + JSON payloads into [outputPath] inside the isolate.
 void _exportArchiveWorker(
-    String outDirPath,
-    String imgDirPath,
     String outputPath,
+    List<({String srcPath, String relPath})> files,
     List<int> dbBytes,
     List<int> tagOrderBytes) {
   final encoder = ZipFileEncoder();
   encoder.create(outputPath);
-  final imgDir = Directory(imgDirPath);
-  for (final f in imgDir.listSync()) {
-    if (f is File) {
-      encoder.addFile(f, 'images/${p.basename(f.path)}');
+  for (final f in files) {
+    final src = File(f.srcPath);
+    if (src.existsSync()) {
+      encoder.addFile(src, f.relPath);
     }
   }
-  final tempMemes = File('$outDirPath/memes.json');
-  tempMemes.writeAsBytesSync(dbBytes, flush: true);
-  encoder.addFile(tempMemes, 'memes.json');
-  final tempTagOrder = File('$outDirPath/tag_order.json');
-  tempTagOrder.writeAsBytesSync(tagOrderBytes, flush: true);
-  encoder.addFile(tempTagOrder, 'tag_order.json');
+  encoder.addArchiveFile(ArchiveFile('memes.json', dbBytes.length, dbBytes));
+  encoder.addArchiveFile(
+      ArchiveFile('tag_order.json', tagOrderBytes.length, tagOrderBytes));
   encoder.close();
-  tempMemes.deleteSync();
-  tempTagOrder.deleteSync();
 }
 
-/// Extracts [zipPath] into [destDir] inside the isolate.
+/// Extracts [zipPath] into [destDir] inside the isolate (streaming).
 void _importArchiveWorker(String zipPath, String destDir) {
   final dir = Directory(destDir);
   if (dir.existsSync()) dir.deleteSync(recursive: true);
   dir.createSync(recursive: true);
-  final archive = ZipDecoder().decodeBytes(File(zipPath).readAsBytesSync());
-  for (final file in archive) {
-    final filePath = '${dir.path}/${file.name}';
-    if (file.isFile) {
-      final parent = Directory(p.dirname(filePath));
-      if (!parent.existsSync()) parent.createSync(recursive: true);
-      final content = file.content;
-      if (content is List<int>) {
-        File(filePath).writeAsBytesSync(content);
+  final input = InputFileStream(zipPath);
+  try {
+    final archive = ZipDecoder().decodeBuffer(input);
+    for (final file in archive) {
+      final filePath = '${dir.path}/${file.name}';
+      if (file.isFile) {
+        final parent = Directory(p.dirname(filePath));
+        if (!parent.existsSync()) parent.createSync(recursive: true);
+        final content = file.content;
+        if (content is List<int>) {
+          File(filePath).writeAsBytesSync(content);
+        }
       }
     }
+  } finally {
+    input.closeSync();
   }
 }
