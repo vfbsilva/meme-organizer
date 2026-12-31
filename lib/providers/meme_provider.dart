@@ -792,8 +792,16 @@ class MemeProvider extends ChangeNotifier {
         return (imported: 0, skipped: 0);
       }
     }
-    final reqPath = File(
-        '${_appDirPath}/gallery_import.json');
+    final reqPath = File('${_appDirPath}/gallery_import.json');
+    // Fallback: also check /sdcard/ for the JSON (useful for ADB-assisted
+    // import on release builds where run-as is unavailable).
+    if (!reqPath.existsSync()) {
+      final sdPath = File('/sdcard/gallery_import.json');
+      if (sdPath.existsSync()) {
+        reqPath..writeAsStringSync(sdPath.readAsStringSync())
+            ..deleteSync();
+      }
+    }
     if (!reqPath.existsSync()) return (imported: 0, skipped: 0);
     final List raw;
     try {
