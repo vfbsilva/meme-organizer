@@ -302,6 +302,19 @@ class MemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Remove memes that have ONLY the "importados" tag (no other tags).
+  /// Does NOT delete files on the phone. Returns count of removed memes.
+  Future<int> removeOnlyImportados() async {
+    final before = _memes.length;
+    _memes.removeWhere((m) => m.tags.length == 1 && m.tags.first == 'importados');
+    _invalidateMemesCache();
+    _invalidateFilterCache();
+    _allTagsCache = null;
+    await _persist();
+    notifyListeners();
+    return before - _memes.length;
+  }
+
   void setSortMode(SortMode mode) {
     _sortMode = mode;
     _invalidateFilterCache();

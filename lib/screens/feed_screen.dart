@@ -130,6 +130,34 @@ class _FeedScreenState extends State<FeedScreen> {
         const SnackBar(content: Text('Galeria limpa. Re-importe quando quiser.')));
   }
 
+  Future<void> _removeImportados() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remover memes "importados"?'),
+        content: const Text(
+            'Isso remove do app os memes que têm APENAS a tag "importados" (sem outras tags). '
+            'Os arquivos no celular NÃO serão apagados.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !context.mounted) return;
+    final provider = context.read<MemeProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final removed = await provider.removeOnlyImportados();
+    messenger.showSnackBar(
+        SnackBar(content: Text('$removed memes removidos (arquivos mantidos no celular).')));
+  }
+
   Future<void> _reclassify() async {
     final provider = context.read<MemeProvider>();
     final messenger = ScaffoldMessenger.of(context);
@@ -407,6 +435,8 @@ class _FeedScreenState extends State<FeedScreen> {
                           _importGallery();
                         case 'clear_all':
                           _clearAll();
+                        case 'remove_importados':
+                          _removeImportados();
                         case 'reclassify':
                           _reclassify();
                         case 'import_export':
@@ -450,6 +480,10 @@ class _FeedScreenState extends State<FeedScreen> {
                       const PopupMenuItem(
                         value: 'clear_all',
                         child: Text('Limpar tudo (re-importar)'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'remove_importados',
+                        child: Text('Remover só "importados" (sem outras tags)'),
                       ),
                       const PopupMenuItem(
                         value: 'reclassify',
