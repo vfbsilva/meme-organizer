@@ -25,8 +25,9 @@ Você tem 200 memes salvos no Downloads e não acha mais nenhum. O Meme Organize
 ## Funcionalidades
 
 - Feed em grid (2 colunas) com busca e filtro por tag
+- Filtro "Recentes" (últimos 7 dias) com chip no feed
 - Adicionar múltiplas imagens de uma vez (mesma legenda/tags)
-- Detalhe: zoom, favoritar, editar, excluir, compartilhar
+- **Detalhe: zoom, favoritar, editar, excluir, compartilhar, copiar para clipboard**
 - Tags com reordenação drag-and-drop (filtro multi-tag usa OR — mostra quem tem qualquer das tags)
 - Ordenação: data (asc/desc), legenda A→Z, manual (arrastar memes)
 - Tema claro/escuro
@@ -39,12 +40,13 @@ Você tem 200 memes salvos no Downloads e não acha mais nenhum. O Meme Organize
 - **OCR local**: `google_mlkit_text_recognition` extrai texto, busca por OCR
 - **Smart Folders**: pastas por tags (AND), atualizam automaticamente
 - **Auto-classificação**: OCR + `reclassifyAll()` no init
+- **Moldura vazia abre galeria**: toque na moldura "Escolha imagens" na tela de adicionar → abre galeria
 - Persistência 100% local (JSON + imagem no app)
 
 ## Tech
 
 - Flutter (Dart), MVVM com `ChangeNotifier`
-- `image_picker` + `share_plus` + `archive` + `file_picker` + `google_mlkit_text_recognition` + `crypto`
+- `image_picker` + `share_plus` + `archive` + `file_picker` + `google_mlkit_text_recognition` + `crypto` + `clipboard`
 - `image` v4.3.0 (EXIF UserComment + decodificação)
 - Storage: `path_provider` (JSON + imagens na pasta do app)
 - compileSdk 36 (exigência do `file_picker`)

@@ -10,6 +10,7 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Estado vazio com mensagem "Nenhum meme ainda"
 - Botão "Adicionar" (FAB) no canto inferior direito
 - Favoritos aparecem com coração vermelho no card
+- **Filtro "Recentes"**: chip com ícone de relógio na barra de filtros (após "Limpar") — mostra apenas memes dos últimos 7 dias
 - **Long press** no card abre bottom sheet com ações rápidas:
   - Favoritar/Desfavoritar
   - Compartilhar (share nativo)
@@ -36,6 +37,7 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 
 ### Adicionar meme
 - Seleção de imagem da galeria (múltiplas) ou câmera (1 por vez)
+- **Moldura vazia ("Escolha imagens") abre galeria ao toque** (mesma ação do botão "Galeria" no FAB)
 - Múltiplas imagens compartilham as mesmas tags e legenda
 - Grid de preview (3 colunas) com remoção individual (X)
 - Badge "+N" indicando total selecionado
@@ -48,12 +50,12 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Imagem original com zoom (pinch, 1x a 4x)
 - Legenda e tags (tags clicáveis → filtram feed)
 - Data de adição
-- Botões: compartilhar, favoritar, editar, excluir
+- Botões: compartilhar, favoritar, editar, excluir, **copiar para clipboard**
 - **Excluir sem confirm** — exclui direto com "Desfazer" no snackbar
 - No feed: toque na tag embaixo do meme → filtra o feed por aquela tag
 
 ### Buscar
-- Busca por legenda **ou tag**
+- Busca por legenda, **tag** ou **OCR** (texto extraído da imagem)
 - Campo de busca no appbar (substitui título)
 - Ícone de limpar busca
 
@@ -83,6 +85,12 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Share nativo Android (WhatsApp, e-mail, etc.)
 - Envia imagem + legenda como texto
 - Disponível no detalhes, no long press do feed
+
+### Clipboard
+- Botão "Copiar" (ícone `copy`) na tela de detalhes
+- Cópia a imagem (bytes) + caminho do arquivo (text/plain) para o clipboard Android
+- Usa `FlutterClipboard.copyMultiple()` do package `clipboard` 2.0.2
+- Disponível apenas na tela de detalhes
 
 ### Editar
 - Dialog com campos de legenda e tags
@@ -127,6 +135,7 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - image_picker (galeria/câmera)
 - image 4.3.0 (thumbnails 400px)
 - share_plus (compartilhar)
+- clipboard 2.0.2 (copiar imagem para clipboard)
 - path_provider (armazenamento local)
 - archive 3.6.1 (ZIP export/import)
 - file_picker 8.3.7 (selecionar ZIP p/ importar)
