@@ -908,7 +908,7 @@ class MemeProvider extends ChangeNotifier {
         if (!existingSizes.contains(size)) {
           // No file with the same size exists — cannot be a duplicate.
           existingSizes.add(size);
-          var tags = tag.isEmpty ? const <String>[] : [tag];
+          var tags = tag.isEmpty ? const <String>[] : tag.split(',').map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
           if (tags.isEmpty) {
             tags = _readMetadataTags(path);
           }
@@ -924,7 +924,7 @@ class MemeProvider extends ChangeNotifier {
           continue;
         }
         seen[hash] = true;
-        var tags2 = tag.isEmpty ? const <String>[] : [tag];
+        var tags2 = tag.isEmpty ? const <String>[] : tag.split(',').map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
         if (tags2.isEmpty) {
           tags2 = _readMetadataTags(path);
         }
