@@ -164,6 +164,22 @@ import 'package:path_provider/path_provider.dart';
 ### Status
 - [x] Menu simplificado
 - [x] ANR fix aplicado (yield to UI thread)
-- [ ] Testar reimportação sem ANR
-- [ ] Testar menu simplificado
-- [ ] Commitar
+- [x] Testar reimportação sem ANR (logcat confirma: `imported=0 skipped=216`)
+- [x] Testar menu simplificado visualmente (uiautomator confirma itens)
+- [x] Commitar
+
+### Decisão 10: Dialog de confirmação inline (banner) para reimport
+**Problema:** `showDialog()` com `AlertDialog` não aparecia consistentemente na UI — o menu popup `showModalBottomSheet` interceptava o toque e dismissava o dialog antes de ele renderizar.
+**Solução:** Confirmar o reimport com um banner inline no body do `FeedScreen` (widget condicional `if (_showReimportDialog)`), não com `showDialog()`. O menu popup seta `setState(() => _showReimportDialog = true)` e o banner aparece na parte superior do grid com botões "Cancelar" e "Confirmar".
+**Arquivos modificados:**
+- `lib/screens/feed_screen.dart`
+  - `bool _showReimportDialog = false;` no `_FeedScreenState`
+  - `case 'reimport_all'`: `setState(() => _showReimportDialog = true)`
+  - Body: banner condicional com `Text`, `Divider`, botões "Cancelar"/"Confirmar"
+  - `_reimportAll()`: removido `showDialog()`, agora executa diretamente
+- Commit `0fa3e62`
+
+### Decisão 11: gallery_import.json no device — 216 entradas
+**Nota:** O `gallery_import.json` em `/sdcard/Android/data/com.vfbsilva.meme_organizer/files/` tem **216 entradas** (não 338 como estava no `/sdcard/`). Todos os 3 arquivos no device (root, Memes, Android/data) são idênticos (md5 `47acea08cc39b05ab6a5d54d8dd70b68`).
+**Detalhe:** 166 das 216 entradas têm tag `memes,importados` (tag genérica, não específica por tema). As 50 restantes têm tags específicas (ex: `futebol,gremio,kimbong`, `política,cabelo,piada`).
+**Impacto:** A reimportação funciona corretamente com 216 entradas. Se o usuário quiser 338, precisa gerar um novo `gallery_import.json` com as entradas adicionais.
