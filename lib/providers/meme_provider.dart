@@ -1225,6 +1225,7 @@ class MemeProvider extends ChangeNotifier {
   }
 
   /// Move all selected memes to the trash in a single batch.
+  /// Does NOT move or delete image files — only sets the deleted flag in DB.
   Future<List<Meme>> deleteSelected() async {
     if (_selectedIds.isEmpty) return [];
     final moved = <Meme>[];
@@ -1232,18 +1233,8 @@ class MemeProvider extends ChangeNotifier {
     for (var i = 0; i < _memes.length; i++) {
       final m = _memes[i];
       if (!_selectedIds.contains(m.id) || m.isTrashed) continue;
-      final file = File(m.imagePath);
-      final base = p.basename(m.imagePath);
-      final dest = File('${_trashDir.path}/$base');
-      if (file.existsSync()) {
-        try {
-          file.renameSync(dest.path);
-        } catch (_) {
-          // Cross-device rename can fail; fall back to copy+delete
-          file.copySync(dest.path);
-          file.deleteSync();
-        }
-      }
+      // NOTE: we intentionally do NOT move/delete the image file.
+      // The file stays on the phone; only the app DB marks it as deleted.
       _memes[i] = m.copyWith(deletedAt: now);
       _existingThumbs.remove(m.id);
       moved.add(_memes[i]);
