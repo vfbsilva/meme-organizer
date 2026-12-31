@@ -18,8 +18,10 @@ class MemeOrganizerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => MemeProvider()..init(),
-      child: Consumer<MemeProvider>(
-        builder: (context, provider, _) {
+      child: Builder(
+        builder: (context) {
+          final themeMode =
+              context.select<MemeProvider, ThemeMode>((p) => p.themeMode);
           return MaterialApp(
             title: 'Meme Organizer',
             debugShowCheckedModeBanner: false,
@@ -37,7 +39,7 @@ class MemeOrganizerApp extends StatelessWidget {
                 brightness: Brightness.dark,
               ),
             ),
-            themeMode: provider.themeMode,
+            themeMode: themeMode,
             home: const FeedScreen(),
             routes: {
               '/folders': (c) => const FoldersScreen(),

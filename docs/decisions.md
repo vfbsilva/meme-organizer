@@ -34,7 +34,7 @@ Registro das decisões técnicas tomadas durante o desenvolvimento.
 | Decisão | Racional |
 |---|---|
 | **ZIP com `images/` + `memes.json` + `tag_order.json`** | Formato universal, compacto, legível. O usuário pode inspecionar o JSON. |
-| **`archive` 3.6.1 em Dart puro** | Sem shell nativo, sem `ZipFileEncoder` (API mudou). `ZipEncoder().encode(Archive)` → `List<int>?`. |
+| **`archive` 3.6.1 em Dart puro (`archive_io.dart`)** | Sem shell nativo. `ZipFileEncoder` dentro de `Isolate.run` evita carregar todo o acervo em RAM na UI thread. |
 | **`imagePath` no export é relativo** (`images/<basename>`) | O ZIP é portável. No import, os caminhos são reescritos para o storage local do app. |
 | **Export via `share_plus`** | O usuário escolhe onde salvar/enviar. Sem permissão de armazenamento. |
 | **Import via `file_picker`** | Abre o file picker do sistema. Sem permissão de armazenamento. |
@@ -86,9 +86,28 @@ Registro das decisões técnicas tomadas durante o desenvolvimento.
 
 | Erro | Causa | Fix |
 |---|---|---|
-| `ZipFileEncoder` não existe na 3.6.1 | API antiga, removida | `ZipEncoder().encode(Archive)` → `List<int>?` |
+| `ZipFileEncoder` não encontrado em `archive.dart` | Exportado em `package:archive/archive_io.dart`, não em `archive.dart` | Importar `archive_io.dart` e usar `ZipFileEncoder` dentro de `Isolate.run` |
 | `ArchiveFile.bytes()` não existe | API mudou | `ArchiveFile(name, size, bytes)` |
 | `file.readBytesSync()` não existe | `ArchiveFile` não tem esse método | `file.content` (getter `dynamic`) → cast `List<int>` |
 | `file_picker` exige compileSdk 36 | `flutter_plugin_android_lifecycle 2.0.35` compilado contra android-36 | `compileSdk = 36` + `init.gradle` |
 | `process.run` no provider | Inválido no Android (sandbox) | `archive` em Dart puro |
 | `Directory.createSync()` cria arquivo, não dir | Uso errado da API | `Directory(...).createSync(recursive: true)` |
+
+## Otimizações e Correções
+
+| Decisão | Racional |
+|---|---|
+| **Caches com dirty flag no `MemeProvider`** (`filtered`, `allTags`, `totalImageBytes`, `_existingThumbs`) | Evita refiltrar/reordenar e fazer `existsSync()`/`lengthSync()` a cada rebuild; `allTags` usa `Set` para `_tagOrder`. |
+| **Helpers `hasThumb`, `displayPathFor`, `trashedImagePath`** | Centraliza resolução de caminho e elimina stat síncrono em `build()` (inclusive na lixeira, que move arquivos para `.trash/`). |
+| **Thumbnails em `Isolate.run` + skip `.gif` + `encodePng` para PNG** | Remove decode/resize/encode da UI thread, evita reprocessar GIFs no startup e preserva transparência/codec em PNG. |
+| **Limpeza de thumbnails órfãs** | Auto-purge no `init()`, `deletePermanently()` e `emptyTrash()` apagam também `thumbPath` e removem o ID de `_existingThumbs`. |
+| **Operações em lote com 1 persist/notify** (`addMemesBatch`, `importFromGallery`, `deleteSelected`) | Evita serialização JSON repetida O(n²) com `flush: true` em imports e exclusões múltiplas. |
+| **Instância única de `TextRecognizer` + fila sequencial** | Evita inicializar/fechar o modelo ML Kit por imagem e limita concorrência; fechamento protegido no `dispose()`. |
+| **`_ocrThemes` como `static const` + comparação única de `Set`** | Elimina realocação do mapa de palavras-chave (e entrada `'gpu'` duplicada em `tech`) em `reclassifyAll`. |
+| **Pré-filtro por tamanho + MD5 streaming em `Isolate.run`** | Em `findDuplicates` e `importFromGallery`, calcula hash via `md5.bind(openRead())` fora da UI thread apenas quando há colisão de tamanho. |
+| **ZIP export/import em `Isolate.run` + `tag_order.json` unificado em JSON** | Usa `ZipFileEncoder` em disco, preserva extensão original no import (`$id$ext`) e unifica `tag_order.json` em JSON com fallback CSV legado. |
+| **Escrita atômica (`.tmp` + `rename`) em `_persist()` e `persistTagOrder()`** | Previne corrupção de `memes.json` e `tag_order.json` em caso de interrupção/crash. |
+| **Rebuilds granulares na UI** (`context.select` em `main.dart` e `_MemeCard`) | `MaterialApp` só reconstrói quando `themeMode` muda; `_MemeCard` usa bitmask `int` (`activeTagMask`) em vez de `Set.unmodifiable` por identidade. |
+| **`cacheWidth` em `Image.file`, debounce (200 ms) na busca e cache de `visible`** | Reduz uso de RAM no decode (400/300/160/128 px), evita filtro a cada tecla e evita chamar `provider.filtered` múltiplas vezes em `_buildSelectionBar`. |
+| **Correções de ciclo de vida e UI** | `dispose()` do `TransformationController` em `DetailScreen`; `watch` + `trashedImagePath` em `TrashScreen`; clamp em `onReorder` (`FeedScreen`) e `reorderTags` (`MemeProvider`). |
+| **Higiene de dependências e R8 no release** | Removidos `intl` e `cupertino_icons`; `google_mlkit_commons: ^0.9.0` declarado explicitamente; `isMinifyEnabled = true`, `isShrinkResources = true` e `android/app/proguard-rules.pro`. |

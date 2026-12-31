@@ -160,26 +160,26 @@ class _ThumbCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final file = File(meme.imagePath);
+    final file = File(context.read<MemeProvider>().displayPathFor(meme));
     return Column(
       children: [
         Stack(
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: file.existsSync()
-                  ? Image.file(
-                      file,
-                      width: 72,
-                      height: 72,
-                      fit: BoxFit.cover,
-                    )
-                  : Container(
-                      width: 72,
-                      height: 72,
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      child: const Icon(Icons.broken_image, size: 28),
-                    ),
+              child: Image.file(
+                file,
+                width: 72,
+                height: 72,
+                cacheWidth: 160,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  width: 72,
+                  height: 72,
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  child: const Icon(Icons.broken_image, size: 28),
+                ),
+              ),
             ),
             if (isOriginal)
               Positioned(

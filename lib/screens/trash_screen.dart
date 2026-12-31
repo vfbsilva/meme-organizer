@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/meme_provider.dart';
-import '../models/meme.dart';
 
 /// Shows memes in the trash with restore / permanent-delete / empty.
 class TrashScreen extends StatelessWidget {
@@ -11,7 +10,7 @@ class TrashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ctx = context;
-    final provider = ctx.read<MemeProvider>();
+    final provider = ctx.watch<MemeProvider>();
     final trashed = provider.trashed;
     final theme = Theme.of(ctx);
     return Scaffold(
@@ -92,10 +91,15 @@ class TrashScreen extends StatelessWidget {
                     leading: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: Image.file(
-                        _fileOf(m),
+                        File(provider.trashedImagePath(m)),
                         width: 56,
                         height: 56,
+                        cacheWidth: 128,
                         fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Icon(
+                          Icons.broken_image,
+                          size: 28,
+                        ),
                       ),
                     ),
                     title: Text(
@@ -138,8 +142,6 @@ class TrashScreen extends StatelessWidget {
 }
 
 // Local helpers
-File _fileOf(Meme m) => File(m.imagePath);
-
 String _date(DateTime? d) {
   if (d == null) return '—';
   return '${d.day}/${d.month}/${d.year}';

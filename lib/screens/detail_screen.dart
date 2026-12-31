@@ -18,6 +18,12 @@ class _DetailScreenState extends State<DetailScreen> {
   final _ctrl = TransformationController();
 
   @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final provider = context.watch<MemeProvider>();
     final meme = provider.memes

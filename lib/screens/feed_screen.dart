@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -21,9 +22,11 @@ class _FeedScreenState extends State<FeedScreen> {
   final _searchCtrl = TextEditingController();
   bool _showSearch = false;
   bool _reorderMode = false;
+  Timer? _searchDebounce;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -112,6 +115,7 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   void _closeSearch() {
+    _searchDebounce?.cancel();
     _searchCtrl.clear();
     context.read<MemeProvider>().setSearchQuery('');
     setState(() => _showSearch = false);
@@ -388,7 +392,15 @@ class _FeedScreenState extends State<FeedScreen> {
                   hintText: 'Buscar por legenda ou tag…',
                   border: InputBorder.none,
                 ),
-                onChanged: (v) => provider.setSearchQuery(v),
+                onChanged: (v) {
+                  _searchDebounce?.cancel();
+                  _searchDebounce = Timer(
+                    const Duration(milliseconds: 200),
+                    () {
+                      if (mounted) context.read<MemeProvider>().setSearchQuery(v);
+                    },
+                  );
+                },
               ),
               leading: IconButton(
                 icon: const Icon(Icons.close),
@@ -398,6 +410,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 IconButton(
                   icon: const Icon(Icons.clear),
                   onPressed: () {
+                    _searchDebounce?.cancel();
                     _searchCtrl.clear();
                     provider.setSearchQuery('');
                   },
@@ -569,6 +582,7 @@ class _FeedScreenState extends State<FeedScreen> {
   /// Selection action bar shown when one or more memes are selected
   Widget _buildSelectionBar(MemeProvider provider) {
     final colorScheme = Theme.of(context).colorScheme;
+    final visible = provider.filtered;
     return Material(
       color: colorScheme.primaryContainer,
       child: SafeArea(
@@ -580,20 +594,20 @@ class _FeedScreenState extends State<FeedScreen> {
               // Select all / deselect all
               IconButton(
                 icon: Icon(
-                  provider.selectedCount >= provider.filtered.length
+                  provider.selectedCount >= visible.length
                       ? Icons.deselect
                       : Icons.select_all,
                   size: 20,
                 ),
-                tooltip: provider.selectedCount >= provider.filtered.length
+                tooltip: provider.selectedCount >= visible.length
                     ? 'Desmarcar todos'
                     : 'Selecionar todos',
                 color: colorScheme.onPrimaryContainer,
                 onPressed: () {
-                  if (provider.selectedCount >= provider.filtered.length) {
+                  if (provider.selectedCount >= visible.length) {
                     provider.clearSelection();
                   } else {
-                    provider.selectAllVisible(provider.filtered);
+                    provider.selectAllVisible(visible);
                   }
                 },
               ),
@@ -722,7 +736,10 @@ class _FeedScreenState extends State<FeedScreen> {
       header: const SizedBox(height: 0),
       itemCount: memes.length,
       onReorder: (oldIndex, newIndex) {
-        provider.reorderMeme(memes[oldIndex].id, memes[newIndex].id);
+        final targetIndex = (newIndex > oldIndex ? newIndex - 1 : newIndex)
+            .clamp(0, memes.length - 1);
+        if (targetIndex == oldIndex) return;
+        provider.reorderMeme(memes[oldIndex].id, memes[targetIndex].id);
       },
       itemBuilder: (context, i) => _ReorderableTile(
         key: ValueKey(memes[i].id),
@@ -742,8 +759,7 @@ class _ReorderableTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final thumbFile = File(meme.thumbPath);
-    final imagePath = thumbFile.existsSync() ? meme.thumbPath : meme.imagePath;
+    final imagePath = context.read<MemeProvider>().displayPathFor(meme);
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -765,6 +781,7 @@ class _ReorderableTile extends StatelessWidget {
               height: 64,
               child: Image.file(
                 File(imagePath),
+                cacheWidth: 128,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => Container(
                   color: colorScheme.surfaceContainerHighest,
@@ -808,16 +825,20 @@ class _MemeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = context.watch<MemeProvider>();
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    // Use thumbnail if it exists, fall back to original image
-    final thumbFile = File(meme.thumbPath);
-    final imagePath =
-        thumbFile.existsSync() ? meme.thumbPath : meme.imagePath;
-
-    final isSelected = provider.isSelected(meme.id);
+    final isSelected = context.select<MemeProvider, bool>((p) => p.isSelected(meme.id));
+    final hasSelection = context.select<MemeProvider, bool>((p) => p.hasSelection);
+    final shownTags = meme.tags.take(3).toList(growable: false);
+    final activeTagMask = context.select<MemeProvider, int>((p) {
+      var mask = 0;
+      for (var i = 0; i < shownTags.length; i++) {
+        if (p.isTagActive(shownTags[i])) mask |= 1 << i;
+      }
+      return mask;
+    });
+    final imagePath = context.select<MemeProvider, String>((p) => p.displayPathFor(meme));
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -830,7 +851,8 @@ class _MemeCard extends StatelessWidget {
           : null,
       child: InkWell(
         onTap: () {
-          if (provider.hasSelection) {
+          final provider = context.read<MemeProvider>();
+          if (hasSelection) {
             provider.toggleSelection(meme.id);
           } else {
             Navigator.push(
@@ -852,6 +874,7 @@ class _MemeCard extends StatelessWidget {
                 children: [
                   Image.file(
                     File(imagePath),
+                    cacheWidth: 400,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => Container(
                       color: colorScheme.surfaceContainerHighest,
@@ -878,7 +901,7 @@ class _MemeCard extends StatelessWidget {
                     bottom: 6,
                     right: 6,
                     child: GestureDetector(
-                      onTap: () => provider.toggleSelection(meme.id),
+                      onTap: () => context.read<MemeProvider>().toggleSelection(meme.id),
                       child: Container(
                         padding: const EdgeInsets.all(3),
                         decoration: BoxDecoration(
@@ -919,14 +942,15 @@ class _MemeCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall,
                     ),
-                  if (meme.tags.isNotEmpty)
+                  if (shownTags.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Row(
-                        children: meme.tags.take(3).map((t) {
-                          final active = provider.isTagActive(t);
+                        children: List.generate(shownTags.length, (i) {
+                          final t = shownTags[i];
+                          final active = (activeTagMask & (1 << i)) != 0;
                           return InkWell(
-                            onTap: () => provider.toggleTag(t),
+                            onTap: () => context.read<MemeProvider>().toggleTag(t),
                             borderRadius: BorderRadius.circular(8),
                             child: Container(
                               margin: const EdgeInsets.only(right: 4),
@@ -947,7 +971,7 @@ class _MemeCard extends StatelessWidget {
                               ),
                             ),
                           );
-                        }).toList(),
+                        }),
                       ),
                     ),
                 ],

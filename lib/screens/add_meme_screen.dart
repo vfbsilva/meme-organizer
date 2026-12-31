@@ -63,13 +63,15 @@ class _AddMemeScreenState extends State<AddMemeScreen> {
       final provider = context.read<MemeProvider>();
       final caption = _captionCtrl.text;
 
-      for (final img in _images) {
-        await provider.addMeme(
-          sourceImage: img.path,
-          caption: caption,
-          tags: tags,
-        );
-      }
+      await provider.addMemesBatch(
+        _images
+            .map((img) => (
+                  sourceImage: img.path,
+                  caption: caption,
+                  tags: tags,
+                ))
+            .toList(),
+      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -147,6 +149,7 @@ class _AddMemeScreenState extends State<AddMemeScreen> {
                                 borderRadius: BorderRadius.circular(8),
                                 child: Image.file(
                                   File(_images[i].path),
+                                  cacheWidth: 300,
                                   fit: BoxFit.cover,
                                 ),
                               ),
