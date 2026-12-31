@@ -936,6 +936,16 @@ class _FeedScreenState extends State<FeedScreen> {
                 onPressed: provider.clearTags,
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: FilterChip(
+              avatar: const Icon(Icons.schedule, size: 16),
+              label: const Text('Recentes'),
+              selected: provider.recentOnly,
+              onSelected: (_) => provider.toggleRecentOnly(),
+              showCheckmark: false,
+            ),
+          ),
           ...provider.allTags.map(
             (t) => Padding(
               padding: const EdgeInsets.only(right: 6),

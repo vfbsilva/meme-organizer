@@ -15,6 +15,7 @@ dependencies:
   path: ^1.9.0
   share_plus: ^10.1.4
   cross_file: ^0.3.4+3
+  clipboard: ^2.0.1
   uuid: ^4.5.1
   archive: ^3.6.1
   file_picker: ^8.1.6

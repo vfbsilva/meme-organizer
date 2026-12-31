@@ -156,8 +156,8 @@ lib/
 - **APK**: transferir e instalar manualmente (permissão "apps desconhecidos")
 
 ## Testes Unitários
-- `flutter test` — 58 testes (model + provider)
-- Provider: CRUD, multi-select (delete, favoritar em lote), tags (add/remove/filter/**OR**/count), theme mode (default/ciclo/persistência), search (caption + tags), trash (soft-delete, restore, empty, auto-purge), smart folders, duplicates (MD5), OCR reclassify
+- `flutter test` — 61 testes (model + provider)
+- Provider: CRUD, multi-select (delete, favoritar em lote), tags (add/remove/filter/**OR**/count), theme mode (default/ciclo/persistência), search (caption + tags + OCR), **recentes (últimos 7 dias)**, trash (soft-delete, restore, empty, auto-purge), smart folders, duplicates (MD5), OCR reclassify
 - Model: roundtrip JSON, defaults, copyWith, UTC timezone
 - Provider recebe `appDirPath` opcional em `init()` para isolar testes de `path_provider`
 - Métodos de mutação (`deleteMeme`, `deleteSelected`, `removeTagFromAll`, `toggleFavorite`, `toggleFavoriteSelected`) retornam `Future` e fazem `await _persist()` para evitar race conditions

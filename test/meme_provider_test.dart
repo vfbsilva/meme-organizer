@@ -453,6 +453,63 @@ void main() {
     });
   });
 
+  // ---------- Recentes ----------
+
+  group('Recentes (últimos 7 dias)', () {
+    test('toggleRecentOnly filtra apenas memes recentes', () async {
+      final img = await _createTestPng(tmpDir, 'recent.png');
+      await provider.addMeme(sourceImage: img, caption: 'recente');
+      await provider.addMeme(sourceImage: img, caption: 'outro');
+
+      // Sem filtro: todos aparecem
+      expect(provider.recentOnly, isFalse);
+      expect(provider.filtered, hasLength(2));
+
+      // Com filtro: só recentes
+      provider.toggleRecentOnly();
+      expect(provider.recentOnly, isTrue);
+      expect(provider.filtered, isNotEmpty);
+      for (final m in provider.filtered) {
+        expect(m.createdAt.isAfter(DateTime.now().subtract(const Duration(days: 7))), isTrue);
+      }
+
+      // Desliga: todos voltam
+      provider.toggleRecentOnly();
+      expect(provider.filtered, hasLength(2));
+    });
+
+    test('recentOnly + tag filter combinam (AND)', () async {
+      final img = await _createTestPng(tmpDir, 'recent_tag.png');
+      await provider.addMeme(sourceImage: img, caption: 'a', tags: ['x']);
+      await provider.addMeme(sourceImage: img, caption: 'b', tags: ['y']);
+
+      provider.toggleTag('x');
+      expect(provider.filtered, hasLength(1));
+
+      provider.toggleRecentOnly();
+      // 'x' é recente e tem tag → ainda aparece
+      expect(provider.filtered, hasLength(1));
+      expect(provider.filtered.single.caption, 'a');
+
+      provider.clearTags();
+      expect(provider.filtered, hasLength(2));
+      expect(provider.recentOnly, isFalse);
+    });
+
+    test('clearTags desliga recentOnly', () async {
+      final img = await _createTestPng(tmpDir, 'recent_clear.png');
+      await provider.addMeme(sourceImage: img, caption: 'a');
+
+      provider.toggleRecentOnly();
+      expect(provider.recentOnly, isTrue);
+
+      provider.toggleTag('qualquer');
+      provider.clearTags();
+      expect(provider.recentOnly, isFalse);
+      expect(provider.filtered, hasLength(1));
+    });
+  });
+
   // ---------- Trash ----------
 
   group('Trash', () {

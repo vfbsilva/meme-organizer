@@ -35,6 +35,7 @@ class MemeProvider extends ChangeNotifier {
   String _searchQuery = '';
   final Set<String> _activeTags = {};
   SortMode _sortMode = SortMode.dateDesc;
+  bool _recentOnly = false;
   List<String> _tagOrder = [];
   ThemeMode _themeMode = ThemeMode.system;
   final Set<String> _selectedIds = {};
@@ -262,6 +263,11 @@ class MemeProvider extends ChangeNotifier {
       result = result
           .where((m) => _activeTags.any((t) => m.tags.contains(t)))
           .toList();
+    }
+    // Recentes: só memes dos últimos 7 dias
+    if (_recentOnly) {
+      final cutoff = DateTime.now().subtract(const Duration(days: 7));
+      result = result.where((m) => m.createdAt.isAfter(cutoff)).toList();
     }
     if (_searchQuery.isNotEmpty) {
       final q = _searchQuery.toLowerCase();
@@ -1306,11 +1312,21 @@ class MemeProvider extends ChangeNotifier {
   /// Clear all tag filters
   void clearTags() {
     _activeTags.clear();
+    _recentOnly = false;
     _invalidateFilterCache();
     notifyListeners();
   }
 
   bool isTagActive(String tag) => _activeTags.contains(tag);
+
+  // ── Recent filter ────────────────────────────────────────────────────
+  bool get recentOnly => _recentOnly;
+
+  void toggleRecentOnly() {
+    _recentOnly = !_recentOnly;
+    _invalidateFilterCache();
+    notifyListeners();
+  }
 
   // ── Selection (multi-select) ─────────────────────────────────────────
   bool isSelected(String id) => _selectedIds.contains(id);
