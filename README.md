@@ -27,14 +27,14 @@ Você tem 200 memes salvos no Downloads e não acha mais nenhum. O Meme Organize
 - Feed em grid (2 colunas) com busca e filtro por tag
 - Adicionar múltiplas imagens de uma vez (mesma legenda/tags)
 - Detalhe: zoom, favoritar, editar, excluir, compartilhar
-- Tags com reordenação drag-and-drop
+- Tags com reordenação drag-and-drop (filtro multi-tag usa OR — mostra quem tem qualquer das tags)
 - Ordenação: data (asc/desc), legenda A→Z, manual (arrastar memes)
 - Tema claro/escuro
 - **Exportar acervo**: ZIP com imagens, `memes.json` e `tag_order.json`
 - **Importar acervo**: restaura memes, tags e ordem a partir do ZIP
 - **Tags via metadados**: lê EXIF UserComment e XMP `dc:subject` automaticamente na importação
 - **Import via ADB**: fallback para `/sdcard/gallery_import.json` em release builds
-- **Lixeira (soft delete)**: excluir move para `.trash/`, restaurável, auto-purge 30 dias
+- **Lixeira (soft delete)**: excluir marca no DB — arquivo fica no celular, restaurável via "Desfazer" ou tela de lixeira
 - **Duplicados**: detecção por MD5, manter 1 / lixeirar N
 - **OCR local**: `google_mlkit_text_recognition` extrai texto, busca por OCR
 - **Smart Folders**: pastas por tags (AND), atualizam automaticamente

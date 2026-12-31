@@ -240,7 +240,7 @@ void main() {
       expect(provider.isTagActive('cd'), isFalse);
     });
 
-    test('AND filter: filtered retorna apenas memes com TODAS as tags', () async {
+    test('OR filter: filtered retorna memes com QUALQUER das tags ativas', () async {
       final img = await _createTestPng(tmpDir, 'and.png');
       await provider.addMeme(sourceImage: img, tags: ['cd', 'ti']); // m1
       await provider.addMeme(sourceImage: img, tags: ['cd']);       // m2
@@ -248,8 +248,21 @@ void main() {
 
       provider.toggleTag('cd');
       provider.toggleTag('ti');
-      expect(provider.filtered, hasLength(1));
-      expect(provider.filtered.single.tags, ['cd', 'ti']);
+      // OR: m1 (cd+ti), m2 (cd), m3 (ti) → todos
+      expect(provider.filtered, hasLength(3));
+    });
+
+    test('OR filter: tag única filtra apenas quem tem aquela tag', () async {
+      final img = await _createTestPng(tmpDir, 'orf.png');
+      await provider.addMeme(sourceImage: img, tags: ['cd', 'ti']); // m1
+      await provider.addMeme(sourceImage: img, tags: ['cd']);       // m2
+      await provider.addMeme(sourceImage: img, tags: ['ti']);       // m3
+      await provider.addMeme(sourceImage: img, tags: ['outro']);    // m4
+
+      provider.toggleTag('cd');
+      // OR com 1 tag = quem tem 'cd': m1, m2
+      expect(provider.filtered, hasLength(2));
+      expect(provider.filtered.map((m) => m.tags).every((t) => t.contains('cd')), isTrue);
     });
 
     test('countMemesWithTag conta corretamente', () async {
@@ -355,12 +368,95 @@ void main() {
       expect(provider.filtered, hasLength(1));
       provider.setSearchQuery('');
     });
+    test('OR filter: 3 tags ativas, 2 memes com tag compartilhada', () async {
+      final img = await _createTestPng(tmpDir, 'shared.png');
+      // a e b têm 'comum'; c só 'c'
+      await provider.addMeme(sourceImage: img, tags: ['comum', 'a']);
+      await provider.addMeme(sourceImage: img, tags: ['comum', 'b']);
+      await provider.addMeme(sourceImage: img, tags: ['c']);
+      final a = provider.memes[2];
+      final b = provider.memes[1];
+
+      // Todas as 3 ativas → todos entram
+      provider.toggleTag('comum');
+      provider.toggleTag('a');
+      provider.toggleTag('c');
+      expect(provider.filtered, hasLength(3));
+
+      // Só 'comum' → só a e b
+      provider.toggleTag('a');   // desativa
+      provider.toggleTag('c');   // desativa
+      expect(provider.filtered, hasLength(2));
+      final ids = provider.filtered.map((m) => m.id).toSet();
+      expect(ids, {a.id, b.id});
+    });
+
+    test('OR filter: tag que não existe em nenhum meme retorna vazio', () async {
+      final img = await _createTestPng(tmpDir, 'notag.png');
+      await provider.addMeme(sourceImage: img, tags: ['x']);
+
+      provider.toggleTag('nao-existe');
+      expect(provider.filtered, isEmpty);
+    });
+
+    test('clearActiveTag limpa todos os filtros de tag', () async {
+      final img = await _createTestPng(tmpDir, 'clr.png');
+      await provider.addMeme(sourceImage: img, tags: ['a']);
+      await provider.addMeme(sourceImage: img, tags: ['b']);
+
+      provider.toggleTag('a');
+      expect(provider.filtered, hasLength(1));
+      provider.toggleTag('b');
+      expect(provider.filtered, hasLength(2));
+
+      provider.clearTags();
+      expect(provider.filtered, hasLength(2));
+    });
+
+    test('searchQuery com busca vazia mostra todos', () async {
+      final img = await _createTestPng(tmpDir, 'srch.png');
+      await provider.addMeme(sourceImage: img, caption: 'aaaa');
+      await provider.addMeme(sourceImage: img, caption: 'bbbb');
+
+      provider.setSearchQuery('');
+      expect(provider.filtered, hasLength(2));
+    });
+
+    test('searchQuery busca em caption E tags E ocrText', () async {
+      final img = await _createTestPng(tmpDir, 'srch2.png');
+      await provider.addMeme(sourceImage: img, caption: 'sol');
+      await provider.addMeme(sourceImage: img, caption: '', tags: ['lua']);
+      await provider.addMeme(sourceImage: img, caption: 'chuva');
+      // _memes[0]=chuva, [1]=lua, [2]=sol
+      final mSol = provider.memes[2];
+      final mLua = provider.memes[1];
+
+      // Busca por tag
+      provider.setSearchQuery('lua');
+      expect(provider.filtered, hasLength(1));
+      expect(provider.filtered.single.id, mLua.id);
+
+      // Busca por caption
+      provider.setSearchQuery('sol');
+      expect(provider.filtered, hasLength(1));
+      expect(provider.filtered.single.id, mSol.id);
+
+      // Busca por OCR
+      await provider.addMeme(sourceImage: img, caption: '');
+      final m3 = provider.memes[0];
+      await provider.updateMeme(m3.id, ocrText: 'texto-ocr-unico');
+      provider.setSearchQuery('texto-ocr-unico');
+      expect(provider.filtered, hasLength(1));
+      expect(provider.filtered.single.id, m3.id);
+
+      provider.setSearchQuery('');
+    });
   });
 
   // ---------- Trash ----------
 
   group('Trash', () {
-    test('moveToTrash move o arquivo para .trash/', () async {
+    test('moveToTrash é soft-delete: arquivo fica no celular, DB marca deletedAt', () async {
       final img = await _createTestPng(tmpDir, 'tr1.png');
       await provider.addMeme(sourceImage: img, caption: 'lixo');
       final id = provider.memes.single.id;
@@ -368,17 +464,15 @@ void main() {
       expect(File(originalPath).existsSync(), isTrue);
 
       final deleted = await provider.moveToTrash(id);
-      // Record keeps original path; file is physically in .trash/
-      final base =
-          originalPath.substring(originalPath.lastIndexOf('/') + 1);
-      final trashFile = File('${tmpDir.path}/memes/.trash/$base');
-      expect(File(originalPath).existsSync(), isFalse);
-      expect(trashFile.existsSync(), isTrue);
+      // Soft-delete: arquivo NÃO é movido nem apagado — só o DB muda.
+      expect(File(originalPath).existsSync(), isTrue);
       expect(deleted!.deletedAt, isNotNull);
+      expect(provider.trashed, hasLength(1));
 
       await provider.restoreMeme(deleted);
       expect(File(originalPath).existsSync(), isTrue);
-      expect(trashFile.existsSync(), isFalse);
+      expect(provider.trashed, isEmpty);
+      expect(provider.filtered, hasLength(1));
     });
 
     test('filtered exclui lixeira; trashed lista apenas lixeira', () async {

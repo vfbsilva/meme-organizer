@@ -59,7 +59,7 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 
 ### Tags
 - Tela de tags com contagem de memes por tag
-- **Multi-select**: tocar em tags alterna o filtro (múltiplas ao mesmo tempo, AND)
+- **Multi-select**: tocar em tags alterna o filtro (múltiplas ao mesmo tempo, OR — mostra quem tem QUALQUER das tags selecionadas)
 - Checkmark nas tags ativas
 - Não fecha a tela ao selecionar (permite selecionar várias)
 - **Reordenar**: ícone de arrastar → modo drag-and-drop com `ReorderableListView`
@@ -90,13 +90,14 @@ App Android para organizar coleções de memes. Armazenamento 100% local (nada v
 - Disponível no detalhes e no long press do feed
 
 ### Excluir
+- **Soft-delete**: excluir marca o meme como lixeira no DB — o arquivo de imagem **não é movido nem apagado** (fica no celular)
 - **Excluir individual** (detalhes, long press): exclui direto com "Desfazer" no snackbar (5s)
 - **Excluir em lote** (multi-seleção): **dupla confirmação** — 2 dialogs antes de excluir
   - 1º: "Excluir N memes selecionados?" → Cancelar / Excluir
-  - 2º: "Tem certeza? Essa ação não pode ser desfeita." → Voltar / Excluir definitivamente
+  - 2º: "Tem certeza? Serão movidos N meme(s) para a lixeira (podem ser restaurados)" → Voltar / Mover para lixeira
   - Após confirmação: excluir + "Desfazer" no snackbar (5s)
-- Apaga também o arquivo de imagem e thumbnail
-- "Desfazer" restaura o meme (a imagem precisa ter sido mantida)
+- **"Desfazer"** restaura o meme (arquivo nunca foi tocado, só o flag no DB)
+- **Limpar lixeira** remove do DB (thumbnails são apagadas; arquivos de imagem permanecem no celular)
 
 ### Tema
 - **Dark mode automático** (3 estados): `ThemeMode.system` → `dark` → `light` → `system` (ciclo ao tocar no ícone)
@@ -155,8 +156,8 @@ lib/
 - **APK**: transferir e instalar manualmente (permissão "apps desconhecidos")
 
 ## Testes Unitários
-- `flutter test` — 28 testes (5 model + 23 provider)
-- Provider: CRUD, multi-select (delete, favoritar em lote), tags (add/remove/filter/AND/count), theme mode (default/ciclo/persistência), search (caption + tags)
+- `flutter test` — 58 testes (model + provider)
+- Provider: CRUD, multi-select (delete, favoritar em lote), tags (add/remove/filter/**OR**/count), theme mode (default/ciclo/persistência), search (caption + tags), trash (soft-delete, restore, empty, auto-purge), smart folders, duplicates (MD5), OCR reclassify
 - Model: roundtrip JSON, defaults, copyWith, UTC timezone
 - Provider recebe `appDirPath` opcional em `init()` para isolar testes de `path_provider`
 - Métodos de mutação (`deleteMeme`, `deleteSelected`, `removeTagFromAll`, `toggleFavorite`, `toggleFavoriteSelected`) retornam `Future` e fazem `await _persist()` para evitar race conditions
