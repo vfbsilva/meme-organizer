@@ -102,6 +102,34 @@ class _FeedScreenState extends State<FeedScreen> {
     ));
   }
 
+  Future<void> _clearAll() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Limpar tudo?'),
+        content: const Text(
+            'Isso remove todos os memes do app mas NÃO apaga os arquivos do celular. '
+            'Você pode re-importar depois.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Limpar'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !context.mounted) return;
+    final provider = context.read<MemeProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    await provider.clearAllMemes();
+    messenger.showSnackBar(
+        const SnackBar(content: Text('Galeria limpa. Re-importe quando quiser.')));
+  }
+
   Future<void> _reclassify() async {
     final provider = context.read<MemeProvider>();
     final messenger = ScaffoldMessenger.of(context);
@@ -377,6 +405,8 @@ class _FeedScreenState extends State<FeedScreen> {
                           Navigator.pushNamed(context, '/trash');
                         case 'import_gallery':
                           _importGallery();
+                        case 'clear_all':
+                          _clearAll();
                         case 'reclassify':
                           _reclassify();
                         case 'import_export':
@@ -416,6 +446,10 @@ class _FeedScreenState extends State<FeedScreen> {
                       const PopupMenuItem(
                         value: 'import_gallery',
                         child: Text('Importar da galeria'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'clear_all',
+                        child: Text('Limpar tudo (re-importar)'),
                       ),
                       const PopupMenuItem(
                         value: 'reclassify',

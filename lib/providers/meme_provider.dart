@@ -290,6 +290,18 @@ class MemeProvider extends ChangeNotifier {
     return _allTagsCache = List.unmodifiable(result);
   }
 
+  /// Remove all memes from the app WITHOUT deleting files on the phone.
+  /// Useful for re-import with corrected tags.
+  Future<void> clearAllMemes() async {
+    _memes.clear();
+    _tagOrder.clear();
+    _invalidateMemesCache();
+    _invalidateFilterCache();
+    _allTagsCache = null;
+    await _persist();
+    notifyListeners();
+  }
+
   void setSortMode(SortMode mode) {
     _sortMode = mode;
     _invalidateFilterCache();
