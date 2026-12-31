@@ -26,6 +26,7 @@ class FeedScreen extends StatefulWidget {
 class _FeedScreenState extends State<FeedScreen> {
   final _searchCtrl = TextEditingController();
   bool _showSearch = false;
+  bool _showReimportDialog = false;
   bool _reorderMode = false;
   Timer? _searchDebounce;
 
@@ -203,72 +204,28 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Future<void> _reimportAll() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reimportar tudo?'),
-        content: const Text(
-            'Isso limpa TODO o banco de dados do app e reimporta todos os arquivos '
-            'listados em gallery_import.json (Android/data/com.vfbsilva.meme_organizer/files/). '
-            'Os arquivos no celular NÃO serão apagados ou movidos.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Reimportar'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true || !context.mounted) return;
-    
     final provider = context.read<MemeProvider>();
     final messenger = ScaffoldMessenger.of(context);
-    
+
     // Show progress
     messenger.showSnackBar(const SnackBar(content: Text('Reimportando...')));
     await Future.delayed(const Duration(milliseconds: 100));
-    
+
     // 1. Clear all memes (DB only — files stay on the phone)
     await provider.clearAllMemes();
-    
-    // 2. Scan the phone folders directly (no JSON needed)
-    final folders = [
-      '/sdcard/Pictures/MemeImport',
-      '/sdcard/Pictures/Memes',
-    ];
-    const exts = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'];
-    final validItems = <({String sourceImage, String caption, List<String> tags})>[];
-    for (final folder in folders) {
-      final dir = Directory(folder);
-      if (!dir.existsSync()) continue;
-      // Yield to UI thread to avoid ANR
-      await Future.delayed(Duration.zero);
-      for (final e in dir.listSync()) {
-        if (e is! File) continue;
-        final name = e.path.split('/').last;
-        // Skip the old duplicate copies (memeimport_* in Memes)
-        if (name.startsWith('memeimport_')) continue;
-        final ext = name.split('.').last.toLowerCase();
-        if (!exts.contains('.${ext}')) continue;
-        validItems.add(
-            (sourceImage: e.path, caption: name, tags: ['memes']));
-      }
-    }
-    
-    if (validItems.isEmpty) {
-      messenger.showSnackBar(const SnackBar(content: Text('Nenhum arquivo encontrado nas pastas.')));
-      return;
-    }
-    
-    // 3. Import with original paths (no file copies)
-    await provider.addMemesBatch(validItems);
-    
+
+    // 2. Reimport via MethodChannel (uses READ_MEDIA_IMAGES permission)
+    final result = await provider.importFromGallery();
+    if (!context.mounted) return;
     messenger.showSnackBar(
-        SnackBar(content: Text('${validItems.length} arquivos importados com paths originais.')));
+      SnackBar(
+        content: Text(
+          result.imported > 0
+              ? 'Reimportado: ${result.imported} arquivos'
+              : 'Nenhum arquivo encontrado',
+        ),
+      ),
+    );
   }
 
   Future<void> _reclassify() async {
@@ -547,7 +504,7 @@ class _FeedScreenState extends State<FeedScreen> {
                         case 'import_gallery':
                           _importGallery();
                         case 'reimport_all':
-                          _reimportAll();
+                          setState(() => _showReimportDialog = true);
                         case 'remove_personal':
                           _removePersonalPhotos();
                         case 'clear_all':
@@ -627,6 +584,45 @@ class _FeedScreenState extends State<FeedScreen> {
             ),
       body: Column(
         children: [
+          if (_showReimportDialog) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Reimportar tudo?'),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Isso limpa TODO o banco de dados do app e reimporta '
+                    'todos os arquivos listados em gallery_import.json. '
+                    'Os arquivos no celular NÃO serão apagados ou movidos.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => setState(() => _showReimportDialog = false),
+                        child: const Text('Cancelar'),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _showReimportDialog = false);
+                          _reimportAll();
+                        },
+                        child: const Text(
+                          'Confirmar',
+                          style: TextStyle(color: Colors.redAccent),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (provider.hasSelection && !isManual)
             _buildSelectionBar(provider),
           if (!isManual) _buildTagStrip(provider),
