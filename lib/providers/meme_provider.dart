@@ -315,6 +315,35 @@ class MemeProvider extends ChangeNotifier {
     return before - _memes.length;
   }
 
+  /// Remove memes by a list of file basenames (e.g. "FB_IMG_123.jpg").
+  /// Does NOT delete files on the phone — only removes DB entries.
+  /// Returns count of removed memes.
+  Future<int> removeByBasenames(List<String> basenames) async {
+    final before = _memes.length;
+    final set = basenames.toSet();
+    _memes.removeWhere((m) => set.contains(p.basename(m.imagePath)));
+    _invalidateMemesCache();
+    _invalidateFilterCache();
+    _allTagsCache = null;
+    await _persist();
+    notifyListeners();
+    return before - _memes.length;
+  }
+
+  /// Remove memes matching a predicate. Does NOT delete files.
+  void removeWhere(bool Function(Meme) test) {
+    _memes.removeWhere(test);
+    _invalidateMemesCache();
+    _invalidateFilterCache();
+    _allTagsCache = null;
+  }
+
+  /// Persist current state to disk.
+  Future<void> persist() async {
+    await _persist();
+    notifyListeners();
+  }
+
   void setSortMode(SortMode mode) {
     _sortMode = mode;
     _invalidateFilterCache();
@@ -505,6 +534,34 @@ class MemeProvider extends ChangeNotifier {
     _loadTagOrder();
     _loadThemeMode();
     _loadSmartFolders();
+    
+    // AUTO-REIMPORT: If gallery_import.json exists and memes.json is empty/missing, reimport
+    final reqPath = File('${appDir.path}/gallery_import.json');
+    if (reqPath.existsSync() && _memes.isEmpty) {
+      debugPrint('[init] Auto-reimport triggered');
+      try {
+        final data = jsonDecode(reqPath.readAsStringSync());
+        final reqItems = data.cast<Map<String, dynamic>>();
+        final validItems = <({String sourceImage, String caption, List<String> tags})>[];
+        for (final r in reqItems) {
+          final path = r['path'] as String?;
+          if (path == null) continue;
+          final file = File(path);
+          if (!file.existsSync()) continue;
+          final tag = r['tag'] as String? ?? '';
+          final tags = tag.split(',').map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
+          validItems.add((sourceImage: path, caption: p.basename(path), tags: tags));
+        }
+        if (validItems.isNotEmpty) {
+          await addMemesBatch(validItems);
+        }
+        reqPath.deleteSync();
+        debugPrint('[init] Auto-reimport complete: ${validItems.length} items');
+      } catch (e) {
+        debugPrint('[init] Auto-reimport error: $e');
+      }
+    }
+    
     // Auto-purge trash older than 30 days
     for (final m in trashedOlderThan(30)) {
       // The trashed file lives under .trash/ (basename preserved)
@@ -778,12 +835,9 @@ class MemeProvider extends ChangeNotifier {
               .contains(ext)
           ? ext
           : 'jpg';
-      final dest = File('${_dir.path}/$id.$extSafe');
-      final src = File(item.sourceImage);
-      if (src.existsSync()) {
-        await src.copy(dest.path);
-      }
-      paths.add(dest.path);
+      // Use the original path (don't copy the file)
+      final destPath = item.sourceImage;
+      paths.add(destPath);
       // Read metadata tags if none provided
       var finalTags = item.tags;
       if (finalTags.isEmpty) {
@@ -791,7 +845,7 @@ class MemeProvider extends ChangeNotifier {
       }
       _memes.insert(0, Meme(
         id: id,
-        imagePath: dest.path,
+        imagePath: destPath,
         caption: item.caption,
         tags: finalTags,
         createdAt: DateTime.now(),
@@ -1512,5 +1566,36 @@ void _importArchiveWorker(String zipPath, String destDir) {
     }
   } finally {
     input.closeSync();
+  }
+}
+// EXTENSION: Auto-import helper (temporary, remove after use)
+extension AutoImportHelper on MemeProvider {
+  /// Clear all memes and re-import from the JSON file
+  Future<void> autoReimport() async {
+    // 1. Clear all
+    await clearAllMemes();
+    
+    // 2. Read the gallery_import.json
+    final reqPath = File('${_dir.path}/../../gallery_import.json');
+    if (!reqPath.existsSync()) return;
+    
+    final data = jsonDecode(reqPath.readAsStringSync());
+    final reqItems = data.cast<Map<String, dynamic>>();
+    
+    // 3. Add all with original paths
+    final validItems = <({String sourceImage, String caption, List<String> tags})>[];
+    for (final r in reqItems) {
+      final path = r['path'] as String?;
+      if (path == null) continue;
+      final file = File(path);
+      if (!file.existsSync()) continue;
+      final tag = r['tag'] as String? ?? '';
+      final tags = tag.split(',').map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
+      validItems.add((sourceImage: path, caption: p.basename(path), tags: tags));
+    }
+    
+    if (validItems.isNotEmpty) {
+      await addMemesBatch(validItems);
+    }
   }
 }

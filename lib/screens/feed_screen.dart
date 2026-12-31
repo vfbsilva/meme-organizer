@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:cross_file/cross_file.dart';
 import 'package:share_plus/share_plus.dart' as share;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import '../models/meme.dart';
 import '../providers/meme_provider.dart';
 import 'add_meme_screen.dart';
@@ -156,6 +159,110 @@ class _FeedScreenState extends State<FeedScreen> {
     final removed = await provider.removeOnlyImportados();
     messenger.showSnackBar(
         SnackBar(content: Text('$removed memes removidos (arquivos mantidos no celular).')));
+  }
+
+  Future<void> _removePersonalPhotos() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remover fotos pessoais?'),
+        content: const Text(
+            'Isso remove do app as fotos pessoais (FB_IMG, IMG-WA, IMG_) '
+            'da pasta MemeImport e os arquivos memeimport_* da pasta Memes. '
+            'Os arquivos no celular NÃO serão apagados.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !context.mounted) return;
+    final provider = context.read<MemeProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    // Remove memes that are personal photos:
+    // 1. In MemeImport folder with FB_IMG/IMG- prefix
+    // 2. In Memes folder with memeimport_ prefix
+    final before = provider.memes.length;
+    provider.removeWhere((m) {
+      final name = m.imagePath.split('/').last;
+      final inMemeImport = m.imagePath.contains('MemeImport') &&
+          (name.startsWith('FB_IMG') || name.startsWith('IMG-') || name.startsWith('IMG_'));
+      final inMemesWithPrefix = m.imagePath.contains('/Memes/') && name.startsWith('memeimport_');
+      return inMemeImport || inMemesWithPrefix;
+    });
+    await provider.persist();
+    final removed = before - provider.memes.length;
+    messenger.showSnackBar(
+        SnackBar(content: Text('$removed fotos pessoais removidas (arquivos mantidos no celular).')));
+  }
+
+  Future<void> _reimportAll() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reimportar tudo?'),
+        content: const Text(
+            'Isso limpa TODO o banco de dados do app e reimporta todos os arquivos '
+            'de /sdcard/Pictures/MemeImport/ e /sdcard/Pictures/Memes/ (exceto memeimport_*). '
+            'Os arquivos no celular NÃO serão apagados ou movidos.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reimportar'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !context.mounted) return;
+    
+    final provider = context.read<MemeProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    
+    // 1. Clear all memes (DB only — files stay on the phone)
+    await provider.clearAllMemes();
+    
+    // 2. Scan the phone folders directly (no JSON needed)
+    final folders = [
+      '/sdcard/Pictures/MemeImport',
+      '/sdcard/Pictures/Memes',
+    ];
+    const exts = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'];
+    final validItems = <({String sourceImage, String caption, List<String> tags})>[];
+    for (final folder in folders) {
+      final dir = Directory(folder);
+      if (!dir.existsSync()) continue;
+      for (final e in dir.listSync()) {
+        if (e is! File) continue;
+        final name = e.path.split('/').last;
+        // Skip the old duplicate copies (memeimport_* in Memes)
+        if (name.startsWith('memeimport_')) continue;
+        final ext = name.split('.').last.toLowerCase();
+        if (!exts.contains('.${ext}')) continue;
+        validItems.add(
+            (sourceImage: e.path, caption: name, tags: ['memes']));
+      }
+    }
+    
+    if (validItems.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('Nenhum arquivo encontrado nas pastas.')));
+      return;
+    }
+    
+    // 3. Import with original paths (no file copies)
+    await provider.addMemesBatch(validItems);
+    
+    messenger.showSnackBar(
+        SnackBar(content: Text('${validItems.length} arquivos importados com paths originais.')));
   }
 
   Future<void> _reclassify() async {
@@ -437,6 +544,10 @@ class _FeedScreenState extends State<FeedScreen> {
                           _clearAll();
                         case 'remove_importados':
                           _removeImportados();
+                        case 'remove_personal':
+                          _removePersonalPhotos();
+                        case 'reimport_all':
+                          _reimportAll();
                         case 'reclassify':
                           _reclassify();
                         case 'import_export':
@@ -484,6 +595,14 @@ class _FeedScreenState extends State<FeedScreen> {
                       const PopupMenuItem(
                         value: 'remove_importados',
                         child: Text('Remover só "importados" (sem outras tags)'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'remove_personal',
+                        child: Text('Remover fotos pessoais (MemeImport)'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'reimport_all',
+                        child: Text('Reimportar tudo (limpar + importar)'),
                       ),
                       const PopupMenuItem(
                         value: 'reclassify',
