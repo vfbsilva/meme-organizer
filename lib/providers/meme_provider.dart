@@ -1102,24 +1102,15 @@ class MemeProvider extends ChangeNotifier {
   }
 
   /// Move meme to the trash (soft delete). Returns the moved meme for the
-  /// snackbar / undo. The image file is relocated under `.trash/`.
+  /// snackbar / undo. **Does NOT move the image file** — the file stays in
+  /// its original location on the phone. Only the app's DB marks it as deleted.
   Future<Meme?> moveToTrash(String id) async {
     final idx = _memes.indexWhere((m) => m.id == id);
     if (idx == -1) return null;
     final meme = _memes[idx];
     final now = DateTime.now();
-    final file = File(meme.imagePath);
-    final base = p.basename(meme.imagePath);
-    final dest = File('${_trashDir.path}/$base');
-    if (file.existsSync()) {
-      try {
-        file.renameSync(dest.path);
-      } catch (_) {
-        // Cross-device rename can fail; fall back to copy+delete
-        file.copySync(dest.path);
-        file.deleteSync();
-      }
-    }
+    // NOTE: we intentionally do NOT move/delete the image file.
+    // The file stays on the phone; only the app DB marks it as deleted.
     _memes[idx] = meme.copyWith(deletedAt: now);
     _existingThumbs.remove(id);
     await _persist();
@@ -1128,21 +1119,11 @@ class MemeProvider extends ChangeNotifier {
     return _memes[idx];
   }
 
-  /// Restore a trashed meme back to the collection (moves file out of trash).
+  /// Restore a trashed meme back to the collection.
+  /// Since the file was never moved, this just clears the deleted flag in DB.
   Future<void> restoreMeme(Meme meme) async {
     final idx = _memes.indexWhere((m) => m.id == meme.id);
     if (idx == -1) return;
-    final base = p.basename(meme.imagePath);
-    final trashFile = File('${_trashDir.path}/$base');
-    final dest = File(meme.imagePath);
-    if (trashFile.existsSync() && !dest.existsSync()) {
-      try {
-        trashFile.renameSync(dest.path);
-      } catch (_) {
-        trashFile.copySync(dest.path);
-        trashFile.deleteSync();
-      }
-    }
     _memes[idx] = meme.copyWith(clearDeletedAt: true);
     if (File(meme.thumbPath).existsSync()) _existingThumbs.add(meme.id);
     await _persist();
@@ -1150,15 +1131,12 @@ class MemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Permanently delete a trashed meme (file + record).
+  /// Permanently delete a trashed meme from the app DB.
+  /// Does NOT delete the image file on the phone.
   Future<void> deletePermanently(String id) async {
     final idx = _memes.indexWhere((m) => m.id == id);
     if (idx == -1) return;
-    final meme = _memes[idx];
-    final base = p.basename(meme.imagePath);
-    final trashFile = File('${_trashDir.path}/$base');
-    if (trashFile.existsSync()) trashFile.deleteSync();
-    final thumb = File(meme.thumbPath);
+    final thumb = File(_memes[idx].thumbPath);
     if (thumb.existsSync()) thumb.deleteSync();
     _existingThumbs.remove(id);
     _memes.removeAt(idx);
@@ -1167,13 +1145,11 @@ class MemeProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Permanently delete every meme in the trash.
+  /// Permanently delete every meme in the trash from the app DB.
+  /// Does NOT delete image files on the phone.
   Future<void> emptyTrash() async {
     final trashIds = trashed.map((m) => m.id).toSet();
     for (final m in trashed) {
-      final base = p.basename(m.imagePath);
-      final trashFile = File('${_trashDir.path}/$base');
-      if (trashFile.existsSync()) trashFile.deleteSync();
       final thumb = File(m.thumbPath);
       if (thumb.existsSync()) thumb.deleteSync();
     }
