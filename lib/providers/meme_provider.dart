@@ -197,7 +197,8 @@ class MemeProvider extends ChangeNotifier {
   String get totalSizeLabel => _fmtBytes(totalImageBytes);
 
   bool hasThumb(Meme m) => _existingThumbs.contains(m.id);
-  String displayPathFor(Meme m) => m.imagePath;
+  String displayPathFor(Meme m) =>
+      _existingThumbs.contains(m.id) ? m.thumbPath : m.imagePath;
   String trashedImagePath(Meme m) => '${_trashDir.path}/${p.basename(m.imagePath)}';
 
   /// The currently active smart folder (if any).
@@ -688,15 +689,48 @@ class MemeProvider extends ChangeNotifier {
 
   /// Generate all missing thumbnails after init.
   Future<void> _ensureThumbnails() async {
+    // Map existing old-format thumbs (named by basename) to meme UUIDs
+    final oldThumbNames = <String, String>{}; // basename -> thumbPath
+    try {
+      if (_thumbDir.existsSync()) {
+        for (final f in _thumbDir.listSync()) {
+          if (!f.existsSync() || f is! File) continue;
+          final name = p.basename(f.path);
+          // Old format: {basenameWithoutExtension}_400.{ext}
+          final oldId = name.replaceAll(RegExp(r'_400\.\w+$'), '');
+          if (oldId != name) oldThumbNames[oldId] = f.path;
+        }
+      }
+    } catch (_) {}
+
     final toGenerate = <({String imagePath, String id})>[];
+    var mapped = 0;
     for (final m in _memes) {
       if (m.isTrashed) continue;
       if (File(m.thumbPath).existsSync()) {
         _existingThumbs.add(m.id);
-      } else if (p.extension(m.imagePath).toLowerCase() != '.gif') {
-        toGenerate.add((imagePath: m.imagePath, id: m.id));
+      } else {
+        // Try to find an old-format thumb for this meme
+        final baseName = p.basenameWithoutExtension(m.imagePath);
+        final oldPath = oldThumbNames[baseName];
+        if (oldPath != null && File(oldPath).existsSync()) {
+          // Copy the old thumb to the new UUID-based path
+          try {
+            File(oldPath).copySync(m.thumbPath);
+            _existingThumbs.add(m.id);
+            mapped++;
+            continue;
+          } catch (_) {}
+        }
+        if (p.extension(m.imagePath).toLowerCase() != '.gif') {
+          toGenerate.add((imagePath: m.imagePath, id: m.id));
+        }
       }
     }
+    debugPrint('[thumb] _ensureThumbnails: ${_memes.length} memes, '
+        '${_existingThumbs.length} have thumbs, '
+        '$mapped mapped from old format, '
+        '${toGenerate.length} need generation');
     if (toGenerate.isEmpty) return;
     try {
       _thumbDir.createSync(recursive: true);
