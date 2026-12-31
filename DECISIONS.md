@@ -134,15 +134,36 @@ import 'package:path_provider/path_provider.dart';
 
 ### Commits
 - `ba8c546` — fix: deleteSelected also must not move image files
-- (pending) — refactor: use original paths + auto-reimport + removePersonalPhotos + reimportAll
+- `961285e` — refactor: use original paths + auto-reimport + removePersonalPhotos + reimportAll
+- (pending) — simplify menu + ANR fix + yield to UI thread
 
-### Arquivos modificados
-- `lib/providers/meme_provider.dart`
-  - `addMemesBatch()`: não copia mais, usa path original
-  - `init()`: auto-reimport se gallery_import.json existe
-  - Adicionados: `removeWhere()`, `persist()`, `removeByBasenames()`
+### Decisão 8: Simplificar menu
+**Problema:** Menu tinha muitas opções redundantes/erradas
+**Solução:** Remover itens duplicados:
+- Removido: "Remover só 'importados' (sem outras tags)" — redundante com "Reimportar tudo"
+- Removido: "Reclassificar por tema (OCR)" — funcionalidade avançada, não no menu principal
+- Reorganizado: Menu agora tem seções claras:
+  1. **Organização:** Tags, Pastas, Duplicados, Lixeira
+  2. **Importação:** Importar da galeria, Reimportar tudo
+  3. **Limpeza:** Remover fotos pessoais, Limpar tudo
+  4. **Avançado:** Importar/Exportar, Tema, Ajuda
+
+### Decisão 9: ANR — Add yield to UI thread
+**Problema:** ANR "Meme Organizer não está respondendo" durante reimportação
+**Causa:** `listSync()` e `addMemesBatch()` bloqueiam a main thread
+**Solução:** Adicionar `await Future.delayed()` para yield à UI thread:
+- Antes de `clearAllMemes()`
+- Antes de `listSync()` em cada pasta
+- Show snackbar "Reimportando..." para feedback ao usuário
+
+**Arquivos modificados:**
 - `lib/screens/feed_screen.dart`
-  - Adicionado menu item: "Remover fotos pessoais (MemeImport)"
-  - Adicionado handler: `_removePersonalPhotos()`
-  - Adicionado menu item: "Reimportar tudo (limpar + importar)"
-  - Adicionado handler: `_reimportAll()` (escaneia filesystem)
+  - Menu simplificado (removidos "Remover importados" e "Reclassificar")
+  - `_reimportAll()`: yield to UI thread + snackbar de progresso
+
+### Status
+- [x] Menu simplificado
+- [x] ANR fix aplicado (yield to UI thread)
+- [ ] Testar reimportação sem ANR
+- [ ] Testar menu simplificado
+- [ ] Commitar

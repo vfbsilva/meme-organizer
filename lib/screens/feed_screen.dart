@@ -228,6 +228,10 @@ class _FeedScreenState extends State<FeedScreen> {
     final provider = context.read<MemeProvider>();
     final messenger = ScaffoldMessenger.of(context);
     
+    // Show progress
+    messenger.showSnackBar(const SnackBar(content: Text('Reimportando...')));
+    await Future.delayed(const Duration(milliseconds: 100));
+    
     // 1. Clear all memes (DB only — files stay on the phone)
     await provider.clearAllMemes();
     
@@ -241,6 +245,8 @@ class _FeedScreenState extends State<FeedScreen> {
     for (final folder in folders) {
       final dir = Directory(folder);
       if (!dir.existsSync()) continue;
+      // Yield to UI thread to avoid ANR
+      await Future.delayed(Duration.zero);
       for (final e in dir.listSync()) {
         if (e is! File) continue;
         final name = e.path.split('/').last;
@@ -540,16 +546,12 @@ class _FeedScreenState extends State<FeedScreen> {
                           Navigator.pushNamed(context, '/trash');
                         case 'import_gallery':
                           _importGallery();
-                        case 'clear_all':
-                          _clearAll();
-                        case 'remove_importados':
-                          _removeImportados();
-                        case 'remove_personal':
-                          _removePersonalPhotos();
                         case 'reimport_all':
                           _reimportAll();
-                        case 'reclassify':
-                          _reclassify();
+                        case 'remove_personal':
+                          _removePersonalPhotos();
+                        case 'clear_all':
+                          _clearAll();
                         case 'import_export':
                           Navigator.push(
                             context,
@@ -589,24 +591,16 @@ class _FeedScreenState extends State<FeedScreen> {
                         child: Text('Importar da galeria'),
                       ),
                       const PopupMenuItem(
-                        value: 'clear_all',
-                        child: Text('Limpar tudo (re-importar)'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'remove_importados',
-                        child: Text('Remover só "importados" (sem outras tags)'),
-                      ),
-                      const PopupMenuItem(
-                        value: 'remove_personal',
-                        child: Text('Remover fotos pessoais (MemeImport)'),
-                      ),
-                      const PopupMenuItem(
                         value: 'reimport_all',
                         child: Text('Reimportar tudo (limpar + importar)'),
                       ),
                       const PopupMenuItem(
-                        value: 'reclassify',
-                        child: Text('Reclassificar por tema (OCR)'),
+                        value: 'remove_personal',
+                        child: Text('Remover fotos pessoais'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'clear_all',
+                        child: Text('Limpar tudo'),
                       ),
                       const PopupMenuItem(
                         value: 'import_export',
