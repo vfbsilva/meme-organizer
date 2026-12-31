@@ -642,21 +642,34 @@ class MemeProvider extends ChangeNotifier {
 
   /// Read XMP dc:subject from an image file. Returns list of tags or null.
   /// XMP is stored as embedded XML in the file (between <?xpacket and ?>).
+  /// Format: <dc:subject><rdf:Bag><rdf:li>tag1</rdf:li>...</rdf:Bag></dc:subject>
   List<String>? _readXmpSubject(String filePath) {
     try {
       final bytes = File(filePath).readAsBytesSync();
-      final str = String.fromCharCodes(bytes, 0, bytes.length > 100000 ? 100000 : bytes.length);
-      final xpacketMatch = RegExp(r'<x:xmpmeta[\s\S]*?</x:xmpmeta>').firstMatch(str);
-      if (xpacketMatch == null) return null;
-      final xpacket = xpacketMatch.group(0) ?? '';
-      final subjectMatches = RegExp(r'<dc:subject[^>]*>\s*([^<]+?)\s*</dc:subject>')
-          .allMatches(xpacket);
-      if (subjectMatches.isEmpty) return null;
+      final str = String.fromCharCodes(
+          bytes, 0, bytes.length > 100000 ? 100000 : bytes.length);
+      // XMP block spans from <?xpacket begin to ?> (after "xpacket end")
+      final xmpStart = str.indexOf('<?xpacket');
+      if (xmpStart == -1) return null;
+      final xpacketEnd = str.indexOf('xpacket end');
+      if (xpacketEnd == -1) return null;
+      final xmpEnd = str.indexOf('?>', xpacketEnd);
+      if (xmpEnd == -1) return null;
+      final xmp = str.substring(xmpStart, xmpEnd + 2);
+      // Parse <rdf:li>tag</rdf:li> inside dc:subject
+      final subjectBlock = xmp.indexOf('<dc:subject');
+      if (subjectBlock == -1) return null;
+      final bagStart = xmp.indexOf('<rdf:Bag>', subjectBlock);
+      final bagEnd = xmp.indexOf('</rdf:Bag>', bagStart);
+      if (bagStart == -1 || bagEnd == -1) return null;
+      final bag = xmp.substring(bagStart, bagEnd);
+      final liMatches = RegExp(r'<rdf:li>([^<]+)</rdf:li>').allMatches(bag);
+      if (liMatches.isEmpty) return null;
       final tags = <String>[];
-      for (final m in subjectMatches) {
-        final tag = m.group(1)?.trim();
+      for (final m in liMatches) {
+        final tag = m.group(1)?.trim().toLowerCase();
         if (tag != null && tag.isNotEmpty) {
-          tags.add(tag.toLowerCase());
+          tags.add(tag);
         }
       }
       return tags.isEmpty ? null : tags;
