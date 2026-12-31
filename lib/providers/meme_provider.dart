@@ -37,6 +37,33 @@ class MemeProvider extends ChangeNotifier {
   final Set<String> _selectedIds = {};
   List<SmartFolder> _smartFolders = [];
   String? _activeFolderId;
+  static const List<({String dir, String tag, bool recursive})>
+      _defaultMemeFolders = [
+    (dir: '/storage/emulated/0/Pictures/MemeImport', tag: '', recursive: true),
+    (dir: '/storage/emulated/0/Pictures/Reddit', tag: 'reddit', recursive: true),
+    (dir: '/storage/emulated/0/Pictures/WhatsApp',
+        tag: 'whatsapp',
+        recursive: true),
+    (dir: '/storage/emulated/0/Pictures/Threads',
+        tag: 'threads',
+        recursive: true),
+    (dir: '/storage/emulated/0/Pictures/Instagram',
+        tag: 'instagram',
+        recursive: true),
+    (dir: '/storage/emulated/0/DCIM/Facebook',
+        tag: 'facebook',
+        recursive: true),
+    (dir: '/storage/emulated/0/Download/X', tag: 'x', recursive: true),
+    (dir: '/storage/emulated/0/Pictures', tag: '', recursive: false),
+  ];
+  static const Set<String> _imageExts = {
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.webp',
+    '.gif',
+    '.bmp',
+  };
   bool _ocrAvailable = true;
   List<Meme>? _filteredCache;
   List<String>? _allTagsCache;
@@ -598,6 +625,65 @@ class MemeProvider extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Read EXIF UserComment from an image file. Returns null if absent.
+  String? _readExifUserComment(String filePath) {
+    try {
+      final imgData = img.decodeImage(File(filePath).readAsBytesSync());
+      if (imgData == null) return null;
+      final exif = imgData.exif;
+      if (exif == null) return null;
+      final ifd = exif.imageIfd;
+      if (!ifd.hasUserComment) return null;
+      return ifd.userComment?.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Read XMP dc:subject from an image file. Returns list of tags or null.
+  /// XMP is stored as embedded XML in the file (between <?xpacket and ?>).
+  List<String>? _readXmpSubject(String filePath) {
+    try {
+      final bytes = File(filePath).readAsBytesSync();
+      final str = String.fromCharCodes(bytes, 0, bytes.length > 100000 ? 100000 : bytes.length);
+      final xpacketMatch = RegExp(r'<x:xmpmeta[\s\S]*?</x:xmpmeta>').firstMatch(str);
+      if (xpacketMatch == null) return null;
+      final xpacket = xpacketMatch.group(0) ?? '';
+      final subjectMatches = RegExp(r'<dc:subject[^>]*>\s*([^<]+?)\s*</dc:subject>')
+          .allMatches(xpacket);
+      if (subjectMatches.isEmpty) return null;
+      final tags = <String>[];
+      for (final m in subjectMatches) {
+        final tag = m.group(1)?.trim();
+        if (tag != null && tag.isNotEmpty) {
+          tags.add(tag.toLowerCase());
+        }
+      }
+      return tags.isEmpty ? null : tags;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Read tags from image metadata (EXIF UserComment first, then XMP dc:subject).
+  /// UserComment format: "tag1,tag2,tag3" (comma-separated, lowercase).
+  List<String> _readMetadataTags(String filePath) {
+    // Try EXIF UserComment first
+    final userComment = _readExifUserComment(filePath);
+    if (userComment != null && userComment.isNotEmpty) {
+      final tags = userComment
+          .split(',')
+          .map((t) => t.trim().toLowerCase())
+          .where((t) => t.isNotEmpty)
+          .toList();
+      if (tags.isNotEmpty) return tags;
+    }
+    // Try XMP dc:subject
+    final xmpTags = _readXmpSubject(filePath);
+    if (xmpTags != null && xmpTags.isNotEmpty) return xmpTags;
+    return const [];
+  }
+
   Future<String> addMeme({
     required String sourceImage,
     String caption = '',
@@ -614,13 +700,18 @@ class MemeProvider extends ChangeNotifier {
     if (src.existsSync()) {
       await src.copy(dest.path);
     }
+    // Read metadata tags if none provided
+    var finalTags = tags;
+    if (finalTags.isEmpty) {
+      finalTags = _readMetadataTags(sourceImage);
+    }
     // Generate thumbnail (awaited so unit tests don't race dispose)
     await _generateThumbnail(dest.path, id);
     final meme = Meme(
       id: id,
       imagePath: dest.path,
       caption: caption,
-      tags: tags,
+      tags: finalTags,
       createdAt: DateTime.now(),
     );
     _memes.insert(0, meme);
@@ -651,11 +742,16 @@ class MemeProvider extends ChangeNotifier {
         await src.copy(dest.path);
       }
       paths.add(dest.path);
+      // Read metadata tags if none provided
+      var finalTags = item.tags;
+      if (finalTags.isEmpty) {
+        finalTags = _readMetadataTags(item.sourceImage);
+      }
       _memes.insert(0, Meme(
         id: id,
         imagePath: dest.path,
         caption: item.caption,
-        tags: item.tags,
+        tags: finalTags,
         createdAt: DateTime.now(),
       ));
     }
@@ -729,7 +825,10 @@ class MemeProvider extends ChangeNotifier {
         if (!existingSizes.contains(size)) {
           // No file with the same size exists — cannot be a duplicate.
           existingSizes.add(size);
-          final tags = tag.isEmpty ? const <String>[] : [tag];
+          var tags = tag.isEmpty ? const <String>[] : [tag];
+          if (tags.isEmpty) {
+            tags = _readMetadataTags(path);
+          }
           final caption = p.basename(path);
           validItems.add(
               (sourceImage: path, caption: caption, tags: tags));
@@ -742,10 +841,13 @@ class MemeProvider extends ChangeNotifier {
           continue;
         }
         seen[hash] = true;
-        final tags = tag.isEmpty ? const <String>[] : [tag];
+        var tags2 = tag.isEmpty ? const <String>[] : [tag];
+        if (tags2.isEmpty) {
+          tags2 = _readMetadataTags(path);
+        }
         final caption = p.basename(path);
         validItems.add(
-            (sourceImage: path, caption: caption, tags: tags));
+            (sourceImage: path, caption: caption, tags: tags2));
         imported++;
       } catch (_) {
         skipped++;
