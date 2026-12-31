@@ -167,6 +167,37 @@ class MemeProvider extends ChangeNotifier {
     return list;
   }
 
+  /// Count of non-trashed memes whose image file no longer exists on disk.
+  int get missingFileCount {
+    var n = 0;
+    for (final m in _memes) {
+      if (m.isTrashed) continue;
+      if (!File(m.imagePath).existsSync()) n++;
+    }
+    return n;
+  }
+
+  /// Remove all memes whose image file no longer exists.
+  Future<int> removeMissingFiles() async {
+    final before = _memes.length;
+    final toRemove = <Meme>[];
+    for (final m in _memes) {
+      if (m.isTrashed) continue;
+      if (!File(m.imagePath).existsSync()) toRemove.add(m);
+    }
+    for (final m in toRemove) {
+      final idx = _memes.indexWhere((x) => x.id == m.id);
+      if (idx != -1) _memes.removeAt(idx);
+      final thumb = File(m.thumbPath);
+      if (thumb.existsSync()) thumb.deleteSync();
+      _existingThumbs.remove(m.id);
+    }
+    _invalidateMemesCache();
+    await _persist();
+    notifyListeners();
+    return toRemove.length;
+  }
+
   /// Memes in the trash older than [days] (to be auto-purged on init).
   List<Meme> trashedOlderThan(int days) {
     final cutoff =
@@ -727,10 +758,6 @@ class MemeProvider extends ChangeNotifier {
         }
       }
     }
-    debugPrint('[thumb] _ensureThumbnails: ${_memes.length} memes, '
-        '${_existingThumbs.length} have thumbs, '
-        '$mapped mapped from old format, '
-        '${toGenerate.length} need generation');
     if (toGenerate.isEmpty) return;
     try {
       _thumbDir.createSync(recursive: true);
@@ -914,12 +941,10 @@ class MemeProvider extends ChangeNotifier {
   /// and import every image that exists. Used by `importFromGallery`.
   /// Returns (imported, skipped).
   Future<({int imported, int skipped})> importFromGallery() async {
-    debugPrint('[import] importFromGallery called');
     // Request runtime storage permission (Android 13+). If the user denies,
     // the external paths won't be readable and everything will be skipped.
     if (defaultTargetPlatform == TargetPlatform.android) {
       final status = await Permission.photos.request();
-      debugPrint('[import] permission: $status');
       if (status.isDenied || status.isPermanentlyDenied) {
         return (imported: 0, skipped: 0);
       }
@@ -938,15 +963,12 @@ class MemeProvider extends ChangeNotifier {
       for (final src in sources) {
         if (copied) break;
         final sdPath = File(src);
-        debugPrint('[import] trying $src exists: ${sdPath.existsSync()}');
         if (!sdPath.existsSync()) continue;
         // 1. Direct read
         try {
           reqPath.writeAsStringSync(sdPath.readAsStringSync());
           copied = true;
-          debugPrint('[import] copied from $src via direct read');
         } catch (e) {
-          debugPrint('[import] direct read failed: $e');
         }
         // 2. Platform channel
         if (!copied) {
@@ -957,10 +979,8 @@ class MemeProvider extends ChangeNotifier {
             if (content != null && content.isNotEmpty) {
               reqPath.writeAsStringSync(content);
               copied = true;
-              debugPrint('[import] copied via platform channel (${content.length} bytes)');
             }
           } catch (e) {
-            debugPrint('[import] platform channel failed: $e');
           }
         }
         // 3. cat via Process (runs as shell user, may have access)
@@ -972,27 +992,21 @@ class MemeProvider extends ChangeNotifier {
               if (content.isNotEmpty) {
                 reqPath.writeAsStringSync(content);
                 copied = true;
-                debugPrint('[import] copied via cat (${content.length} bytes)');
               }
             }
           } catch (e) {
-            debugPrint('[import] cat failed: $e');
           }
         }
       }
       if (!copied) {
-        debugPrint('[import] all read strategies failed');
         return (imported: 0, skipped: 0);
       }
     }
-    debugPrint('[import] reqPath exists: ${reqPath.existsSync()}');
     if (!reqPath.existsSync()) return (imported: 0, skipped: 0);
     final List raw;
     try {
       raw = jsonDecode(reqPath.readAsStringSync()) as List;
-      debugPrint('[import] JSON loaded: ${raw.length} items');
     } catch (e) {
-      debugPrint('[import] JSON parse error: $e');
       return (imported: 0, skipped: 0);
     }
     // Index existing images: size pre-filter + MD5 (streaming) for dup check.
@@ -1005,7 +1019,6 @@ class MemeProvider extends ChangeNotifier {
         existingSizes.add(f.lengthSync());
       } catch (_) {}
     }
-    debugPrint('[import] existing memes: ${_memes.length}, sizes: ${existingSizes.length}');
     final seen = <String, bool>{};
     for (final m in _memes) {
       if (m.isTrashed) continue;
@@ -1016,7 +1029,6 @@ class MemeProvider extends ChangeNotifier {
         seen[hash] = true;
       } catch (_) {}
     }
-    debugPrint('[import] existing hashes: ${seen.length}');
     var imported = 0;
     var skipped = 0;
     final validItems = <({String sourceImage, String caption, List<String> tags})>[];
@@ -1065,7 +1077,6 @@ class MemeProvider extends ChangeNotifier {
     if (validItems.isNotEmpty) {
       await addMemesBatch(validItems);
     }
-    debugPrint('[import] result: imported=$imported skipped=$skipped');
     // Clean up the request file so a re-tap doesn't re-import.
     try {
       reqPath.deleteSync();

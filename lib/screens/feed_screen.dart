@@ -162,6 +162,43 @@ class _FeedScreenState extends State<FeedScreen> {
         SnackBar(content: Text('$removed memes removidos (arquivos mantidos no celular).')));
   }
 
+  Future<void> _removeMissingFiles() async {
+    final provider = context.read<MemeProvider>();
+    final count = provider.missingFileCount;
+    if (count == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nenhum arquivo ausente')),
+      );
+      return;
+    }
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Limpar arquivos ausentes?'),
+        content: Text(
+            '$count meme(s) apontam para arquivos que não existem mais no celular. '
+            'Removê-los do app? Os arquivos (que já não existem) não serão afetados.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remover'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !context.mounted) return;
+    final removed = await provider.removeMissingFiles();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$removed meme(s) removidos')),
+      );
+    }
+  }
+
   Future<void> _removePersonalPhotos() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -507,6 +544,8 @@ class _FeedScreenState extends State<FeedScreen> {
                           setState(() => _showReimportDialog = true);
                         case 'remove_personal':
                           _removePersonalPhotos();
+                        case 'remove_missing':
+                          _removeMissingFiles();
                         case 'clear_all':
                           _clearAll();
                         case 'import_export':
@@ -554,6 +593,10 @@ class _FeedScreenState extends State<FeedScreen> {
                       const PopupMenuItem(
                         value: 'remove_personal',
                         child: Text('Remover fotos pessoais'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'remove_missing',
+                        child: Text('Limpar arquivos ausentes'),
                       ),
                       const PopupMenuItem(
                         value: 'clear_all',
