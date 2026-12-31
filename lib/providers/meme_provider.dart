@@ -197,8 +197,7 @@ class MemeProvider extends ChangeNotifier {
   String get totalSizeLabel => _fmtBytes(totalImageBytes);
 
   bool hasThumb(Meme m) => _existingThumbs.contains(m.id);
-  String displayPathFor(Meme m) =>
-      _existingThumbs.contains(m.id) ? m.thumbPath : m.imagePath;
+  String displayPathFor(Meme m) => m.imagePath;
   String trashedImagePath(Meme m) => '${_trashDir.path}/${p.basename(m.imagePath)}';
 
   /// The currently active smart folder (if any).
@@ -574,30 +573,8 @@ class MemeProvider extends ChangeNotifier {
       _memes.removeWhere((x) => x.id == m.id);
     }
     // Generate thumbnails for existing memes that don't have one.
-    // Ensure the thumbs directories exist (external storage dirs are not
-    // auto-created when the DB is loaded on a fresh app data wipe).
-    final thumbDirs = <String>{};
-    for (final m in _memes) {
-      if (m.isTrashed) continue;
-      final dir = p.dirname(m.thumbPath);
-      if (!thumbDirs.contains(dir)) {
-        thumbDirs.add(dir);
-        try {
-          Directory(dir).createSync(recursive: true);
-        } catch (_) {}
-      }
-    }
     _existingThumbs.clear();
-    for (final m in _memes) {
-      if (m.isTrashed) continue;
-      if (File(m.thumbPath).existsSync()) {
-        _existingThumbs.add(m.id);
-      } else if (p.extension(m.imagePath).toLowerCase() == '.gif') {
-        // GIFs can't be decoded by image:; skip thumbnail generation.
-      } else {
-        unawaited(_generateThumbnail(m.imagePath, m.id));
-      }
-    }
+    unawaited(_ensureThumbnails());
     // Auto reclassify: drop memes-importados + apply theme tags from OCR
     reclassifyAll();
     _invalidateMemesCache();
@@ -701,16 +678,39 @@ class MemeProvider extends ChangeNotifier {
       _existingThumbs.add(memeId);
       if (_disposed) return;
       try {
-        if (_memes.any((m) => m.id == memeId && !m.isTrashed)) {
-          _invalidateFilterCache();
-          notifyListeners();
-        }
-      } catch (_) {
-        // Non-fatal: notify after dispose is already guarded above.
-      }
+        _invalidateFilterCache();
+        notifyListeners();
+      } catch (_) {}
     } catch (e) {
       debugPrint('[thumb] failed for $imagePath: $e');
     }
+  }
+
+  /// Generate all missing thumbnails after init.
+  Future<void> _ensureThumbnails() async {
+    final toGenerate = <({String imagePath, String id})>[];
+    for (final m in _memes) {
+      if (m.isTrashed) continue;
+      if (File(m.thumbPath).existsSync()) {
+        _existingThumbs.add(m.id);
+      } else if (p.extension(m.imagePath).toLowerCase() != '.gif') {
+        toGenerate.add((imagePath: m.imagePath, id: m.id));
+      }
+    }
+    if (toGenerate.isEmpty) return;
+    try {
+      _thumbDir.createSync(recursive: true);
+    } catch (e) {
+      debugPrint('[thumb] failed to create thumbDir ${_thumbDir.path}: $e');
+      return;
+    }
+    final list = List.of(toGenerate);
+    unawaited((() async {
+      for (final item in list) {
+        if (_disposed) return;
+        await _generateThumbnail(item.imagePath, item.id);
+      }
+    })());
   }
 
   @override
@@ -1509,10 +1509,12 @@ bool _generateThumbnailWorker(String imagePath, String outPath, bool isPng) {
     if (data == null) return false;
     final thumb = img.copyResize(data, width: 400);
     final bytes = isPng ? img.encodePng(thumb) : img.encodeJpg(thumb, quality: 80);
-    File(outPath).writeAsBytesSync(bytes);
+    final f = File(outPath);
+    f.writeAsBytesSync(bytes);
+    // Verify the file was actually written
+    if (!f.existsSync()) return false;
     return true;
   } catch (e) {
-    debugPrint('[thumb-worker] failed for $imagePath: $e');
     return false;
   }
 }

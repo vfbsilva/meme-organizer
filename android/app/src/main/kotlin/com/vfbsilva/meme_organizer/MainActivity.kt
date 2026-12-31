@@ -55,6 +55,24 @@ class MainActivity : FlutterActivity() {
                             result.error("EXCEPTION", e.message ?: "Unknown", null)
                         }
                     }
+                    "listDir" -> {
+                        val path = call.argument<String>("path") ?: run {
+                            result.error("NO_PATH", "No path provided", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val dir = File(path)
+                            if (dir.exists() && dir.isDirectory) {
+                                val files = dir.listFiles()?.map { it.name } ?: listOf<String>()
+                                android.util.Log.d("MemeOrg", "listDir $path: ${files.size} files")
+                                result.success(files)
+                            } else {
+                                result.error("NOT_DIR", "Not a directory: $path", null)
+                            }
+                        } catch (e: Exception) {
+                            result.error("EXCEPTION", e.message ?: "Unknown", null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
