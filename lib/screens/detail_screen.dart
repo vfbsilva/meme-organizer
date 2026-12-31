@@ -1,13 +1,11 @@
 import 'dart:io';
 import 'package:clipboard/clipboard.dart';
-import 'dart:typed_data';
 import 'package:cross_file/cross_file.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart' as share;
 import '../models/meme.dart';
 import '../providers/meme_provider.dart';
-import '../services/wallpaper_service.dart';
 
 class DetailScreen extends StatefulWidget {
   final String memeId;
@@ -52,22 +50,25 @@ class _DetailScreenState extends State<DetailScreen> {
             icon: const Icon(Icons.copy),
             tooltip: 'Copiar imagem para clipboard',
             onPressed: () async {
-              final bytes = await File(meme.imagePath).readAsBytes();
-              await ClipboardData.set(
-                bytes: Uint8List.fromList(bytes),
-                mimeType: _detectMimeType(meme.imagePath),
-              );
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Imagem copiada para clipboard')),
-                );
+              try {
+                final bytes = await File(meme.imagePath).readAsBytes();
+                await FlutterClipboard.copyMultiple({
+                  'image/png': bytes,
+                  'text/plain': meme.imagePath,
+                });
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Imagem copiada para clipboard')),
+                  );
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Erro ao copiar: $e')),
+                  );
+                }
               }
             },
-          ),
-          IconButton(
-            icon: const Icon(Icons.wallpaper),
-            tooltip: 'Usar como wallpaper',
-            onPressed: () => _setWallpaper(context, meme),
           ),
           IconButton(
             icon: const Icon(Icons.share),
@@ -229,36 +230,6 @@ class _DetailScreenState extends State<DetailScreen> {
         ],
       ),
     );
-  }
-
-  Future<void> _setWallpaper(BuildContext context, Meme meme) async {
-    try {
-      final result = await WallpaperService.setWallpaper(
-        File(meme.imagePath),
-      );
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(result)),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erro ao definir wallpaper: $e')),
-        );
-      }
-    }
-  }
-
-  String _detectMimeType(String path) {
-    final ext = path.toLowerCase().split('.').last;
-    switch (ext) {
-      case 'png': return 'image/png';
-      case 'webp': return 'image/webp';
-      case 'bmp': return 'image/bmp';
-      case 'gif': return 'image/gif';
-      default: return 'image/jpeg';
-    }
   }
 
   Future<void> _delete(BuildContext context, MemeProvider provider, Meme meme) async {
