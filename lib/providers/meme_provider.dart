@@ -229,7 +229,7 @@ class MemeProvider extends ChangeNotifier {
     // Multi-tag: meme needs ALL active tags (AND)
     if (_activeTags.isNotEmpty) {
       result = result
-          .where((m) => _activeTags.every((t) => m.tags.contains(t)))
+          .where((m) => _activeTags.any((t) => m.tags.contains(t)))
           .toList();
     }
     if (_searchQuery.isNotEmpty) {
