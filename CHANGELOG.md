@@ -1,5 +1,23 @@
 # Meme Organizer — Histórico do Projeto
 
+## 1a3364f — Fallback /sdcard/gallery_import.json para import via ADB
+- `importFromGallery()`: se `gallery_import.json` não existir na app data dir,
+  tenta `/sdcard/gallery_import.json` (útil para importação via ADB em release builds
+  onde `run-as` não funciona)
+
+## 02d3bb6 — Fix parsing XMP dc:subject (rdf:Bag/rdf:li)
+- `_readXmpSubject()`: regex original não capturava estrutura
+  `<dc:subject><rdf:Bag><rdf:li>tag</rdf:li>...</rdf:Bag></dc:subject>`
+- Agora busca `rdf:li` elements dentro de `dc:subject`
+- Fix: índices relativos ao substring `xmp` (não string completa do arquivo)
+
+## 0f1f89a — Ler EXIF UserComment e XMP dc:subject como tags na import
+- `_readExifUserComment()`: lê `imgData.exif.imageIfd.userComment` (package `image` v4.3.0)
+- `_readXmpSubject()`: busca `<?xpacket...?>` no arquivo e extrai `dc:subject`
+- `_readMetadataTags()`: fallback EXIF → XMP → tags vazias
+- Integrado em `addMeme()`, `addMany()`, `_discoverImages()`
+- Build: JDK 21 (JDK 17 sem javac), `JAVA_HOME=/usr/lib/jvm/java-21-openjdk`
+
 ## b8c1fe6 — Lixeira, Duplicados, OCR local e Smart Folders
 - **Lixeira (soft delete)**: excluir agora move o arquivo para `memes/.trash/` e
   marca `deletedAt` no registro. `moveToTrash` / `restoreMeme` / `deletePermanently`

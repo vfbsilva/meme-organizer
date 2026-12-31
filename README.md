@@ -32,12 +32,20 @@ Você tem 200 memes salvos no Downloads e não acha mais nenhum. O Meme Organize
 - Tema claro/escuro
 - **Exportar acervo**: ZIP com imagens, `memes.json` e `tag_order.json`
 - **Importar acervo**: restaura memes, tags e ordem a partir do ZIP
+- **Tags via metadados**: lê EXIF UserComment e XMP `dc:subject` automaticamente na importação
+- **Import via ADB**: fallback para `/sdcard/gallery_import.json` em release builds
+- **Lixeira (soft delete)**: excluir move para `.trash/`, restaurável, auto-purge 30 dias
+- **Duplicados**: detecção por MD5, manter 1 / lixeirar N
+- **OCR local**: `google_mlkit_text_recognition` extrai texto, busca por OCR
+- **Smart Folders**: pastas por tags (AND), atualizam automaticamente
+- **Auto-classificação**: OCR + `reclassifyAll()` no init
 - Persistência 100% local (JSON + imagem no app)
 
 ## Tech
 
 - Flutter (Dart), MVVM com `ChangeNotifier`
-- `image_picker` + `share_plus` + `archive` + `file_picker`
+- `image_picker` + `share_plus` + `archive` + `file_picker` + `google_mlkit_text_recognition` + `crypto`
+- `image` v4.3.0 (EXIF UserComment + decodificação)
 - Storage: `path_provider` (JSON + imagens na pasta do app)
 - compileSdk 36 (exigência do `file_picker`)
 
