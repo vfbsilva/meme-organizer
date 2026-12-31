@@ -10,13 +10,25 @@ class TagsScreen extends StatefulWidget {
 
 class _TagsScreenState extends State<TagsScreen> {
   bool _reorderMode = false;
+  final TextEditingController _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<MemeProvider>();
-    final tags = provider.allTags;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+
+    final allTags = provider.allTags;
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final tags = query.isEmpty
+        ? allTags
+        : allTags.where((t) => t.toLowerCase().contains(query)).toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -52,25 +64,75 @@ class _TagsScreenState extends State<TagsScreen> {
           ],
         ],
       ),
-      body: tags.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.label_outline,
-                      size: 64, color: Colors.grey),
-                  const SizedBox(height: 16),
-                  Text('Nenhuma tag ainda',
-                      style: theme.textTheme.titleMedium),
-                  Text('Adicione tags aos seus memes',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: Colors.grey)),
-                ],
+      floatingActionButton: !(_reorderMode ||
+              provider.activeTags.isEmpty ||
+              query.isNotEmpty)
+          ? FloatingActionButton.extended(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.photo_library_outlined),
+              label: Text(
+                'Ver ${provider.filtered.length} meme${provider.filtered.length == 1 ? '' : 's'}',
               ),
             )
-          : _reorderMode
-              ? _buildReorderableList(tags, theme, colorScheme, provider)
-              : _buildListView(tags, theme, colorScheme, provider),
+          : null,
+      body: _reorderMode
+          ? _buildReorderableList(allTags, theme, colorScheme, provider)
+          : Column(
+              children: [
+                if (allTags.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: TextField(
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'Buscar tag',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _searchCtrl.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() {});
+                                },
+                              )
+                            : null,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: allTags.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.label_outline,
+                                  size: 64, color: Colors.grey),
+                              const SizedBox(height: 16),
+                              Text('Nenhuma tag ainda',
+                                  style: theme.textTheme.titleMedium),
+                              Text('Adicione tags aos seus memes',
+                                  style: theme.textTheme.bodySmall
+                                      ?.copyWith(color: Colors.grey)),
+                            ],
+                          ),
+                        )
+                      : tags.isEmpty
+                          ? Center(
+                              child: Text('Nenhuma tag encontrada',
+                                  style: theme.textTheme.titleMedium
+                                      ?.copyWith(color: Colors.grey)),
+                            )
+                          : _buildListView(
+                              tags, theme, colorScheme, provider),
+                ),
+              ],
+            ),
     );
   }
 
@@ -90,7 +152,7 @@ class _TagsScreenState extends State<TagsScreen> {
       },
       itemBuilder: (context, i) {
         final tag = tags[i];
-        final count = provider.tagCount(tag);
+        final count = provider.countMemesWithTag(tag);
         return Card(
           key: ValueKey(tag),
           margin: const EdgeInsets.symmetric(vertical: 4),
@@ -119,7 +181,7 @@ class _TagsScreenState extends State<TagsScreen> {
       itemCount: tags.length,
       itemBuilder: (context, i) {
         final tag = tags[i];
-        final count = provider.tagCount(tag);
+        final count = provider.countMemesWithTag(tag);
         final isActive = provider.isTagActive(tag);
         return Card(
           margin: const EdgeInsets.symmetric(vertical: 4),
@@ -156,6 +218,34 @@ class _TagsScreenState extends State<TagsScreen> {
             ),
             onTap: () {
               provider.toggleTag(tag);
+            },
+            onLongPress: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (dc) => AlertDialog(
+                  title: Text('Excluir tag "$tag"?'),
+                  content: Text(
+                      'A tag será removida de todos os memes ('
+                      '$count meme${count == 1 ? '' : 's'}).'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dc, false),
+                      child: const Text('Cancelar'),
+                    ),
+                    FilledButton(
+                     
+                      onPressed: () => Navigator.pop(dc, true),
+                      child: const Text('Excluir'),
+                    ),
+                  ],
+                ),
+              );
+              if (ok == true && mounted) {
+                await provider.removeTagFromAll(tag);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Tag "$tag" removida de todos os memes')),
+                );
+              }
             },
           ),
         );

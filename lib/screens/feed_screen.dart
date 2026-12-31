@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:cross_file/cross_file.dart';
+import 'package:share_plus/share_plus.dart' as share;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/meme.dart';
@@ -9,7 +11,6 @@ import 'detail_screen.dart';
 import 'help_screen.dart';
 import 'import_export_screen.dart';
 import 'tags_screen.dart';
-import '../models/smart_folder.dart';
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key});
@@ -270,109 +271,19 @@ class _FeedScreenState extends State<FeedScreen> {
     );
   }
 
-  void _showShareSheet(BuildContext context, Meme meme) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Compartilhando: ${meme.imagePath}'),
-        duration: const Duration(seconds: 3),
-      ),
-    );
-  }
-
-  Widget _buildFilterChip() {
-    final provider = context.watch<MemeProvider>();
-    final tags = provider.activeTags;
-    if (tags.isEmpty) return const SizedBox.shrink();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // Individual removable chips for each active tag
-        ...tags.map((t) {
-          final count = provider.countMemesWithTag(t);
-          return Container(
-            margin: const EdgeInsets.only(right: 4),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text(
-                    t,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color:
-                              Theme.of(context).colorScheme.onPrimaryContainer,
-                        ),
-                  ),
-                ),
-                // Remove from filter (toggle off)
-                IconButton(
-                  icon: const Icon(Icons.close, size: 14),
-                  tooltip: 'Remover filtro',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => provider.toggleTag(t),
-                ),
-                // Delete tag entirely from all memes
-                IconButton(
-                  icon: const Icon(Icons.label_off, size: 14),
-                  tooltip: 'Excluir tag "$t" de todos os memes ($count memes)',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _confirmDeleteTag(context, provider, t),
-                ),
-              ],
-            ),
-          );
-        }),
-        // Clear all
-        IconButton(
-          icon: const Icon(Icons.clear_all, size: 16),
-          tooltip: 'Limpar todos os filtros',
-          visualDensity: VisualDensity.compact,
-          onPressed: () => provider.clearTags(),
-        ),
-      ],
-    );
-  }
-
-  void _confirmDeleteTag(
-      BuildContext context, MemeProvider provider, String tag) {
-    final count = provider.countMemesWithTag(tag);
-    showDialog<bool>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('Excluir tag'),
-        content: Text(
-          'Excluir a tag "$tag" de todos os memes?\n\n'
-          '$count meme(s) têm esta tag. '
-          'Esta ação remove a tag de todos eles.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () async {
-              await provider.removeTagFromAll(tag);
-              Navigator.pop(dctx, true);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Tag "$tag" excluída de $count memes'),
-                    duration: const Duration(seconds: 3),
-                  ),
-                );
-              }
-            },
-            child: const Text('Excluir tag'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _showShareSheet(BuildContext context, Meme meme) async {
+    try {
+      await share.Share.shareXFiles(
+        [XFile(meme.imagePath)],
+        text: meme.caption,
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Erro ao compartilhar: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -433,37 +344,6 @@ class _FeedScreenState extends State<FeedScreen> {
                     )
                   : null,
               actions: [
-                if (provider.activeTags.isNotEmpty)
-                  _buildFilterChip(),
-                if (provider.activeFolder != null && !isManual)
-                  _ActiveFolderChip(
-                    folder: provider.activeFolder!,
-                    onClear: () => provider.openFolder(null),
-                  ),
-                if (!isManual)
-                  IconButton(
-                    icon: const Icon(Icons.sort),
-                    tooltip: 'Ordenar',
-                    onPressed: () => _showSortMenu(),
-                  ),
-                if (!isManual)
-                  IconButton(
-                    icon: const Icon(Icons.swap_vert),
-                    tooltip: 'Importar / Exportar',
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                          builder: (_) => const ImportExportScreen()),
-                    ),
-                  ),
-                IconButton(
-                  icon: const Icon(Icons.help_outline),
-                  tooltip: 'Ajuda',
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const HelpScreen()),
-                  ),
-                ),
                 if (!isManual)
                   IconButton(
                     icon: const Icon(Icons.search),
@@ -472,58 +352,101 @@ class _FeedScreenState extends State<FeedScreen> {
                   ),
                 if (!isManual)
                   IconButton(
-                    icon: const Icon(Icons.folder_outlined),
-                    tooltip: 'Tags',
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const TagsScreen()),
-                    ),
+                    icon: const Icon(Icons.sort),
+                    tooltip: 'Ordenar',
+                    onPressed: _showSortMenu,
                   ),
                 if (!isManual)
-                  IconButton(
-                    icon: const Icon(Icons.copy_outlined),
-                    tooltip: 'Duplicados',
-                    onPressed: () => Navigator.pushNamed(context, '/duplicates'),
-                  ),
-                if (!isManual)
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    tooltip: 'Lixeira',
-                    onPressed: () => Navigator.pushNamed(context, '/trash'),
-                  ),
-                if (!isManual)
-                  IconButton(
-                    icon: const Icon(Icons.import_export),
-                    tooltip: 'Importar da galeria',
-                    onPressed: () => _importGallery(),
-                  ),
-                if (!isManual)
-                  IconButton(
-                    icon: const Icon(Icons.category_outlined),
-                    tooltip: 'Reclassificar por tema (OCR)',
-                    onPressed: () => _reclassify(),
-                  ),
-                IconButton(
-                  icon: Icon(
-                    switch (provider.themeMode) {
-                      ThemeMode.dark => Icons.light_mode,
-                      ThemeMode.light => Icons.dark_mode,
-                      _ => Icons.brightness_auto,
+                  PopupMenuButton<String>(
+                    tooltip: 'Mais opções',
+                    onSelected: (value) {
+                      switch (value) {
+                        case 'tags':
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const TagsScreen()),
+                          );
+                        case 'folders':
+                          Navigator.pushNamed(context, '/folders');
+                        case 'duplicates':
+                          Navigator.pushNamed(context, '/duplicates');
+                        case 'trash':
+                          Navigator.pushNamed(context, '/trash');
+                        case 'import_gallery':
+                          _importGallery();
+                        case 'reclassify':
+                          _reclassify();
+                        case 'import_export':
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const ImportExportScreen()),
+                          );
+                        case 'theme':
+                          provider.toggleThemeMode();
+                        case 'help':
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const HelpScreen()),
+                          );
+                      }
                     },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'tags',
+                        child: Text('Tags'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'folders',
+                        child: Text('Pastas'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'duplicates',
+                        child: Text('Duplicados'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'trash',
+                        child: Text('Lixeira'),
+                      ),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(
+                        value: 'import_gallery',
+                        child: Text('Importar da galeria'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'reclassify',
+                        child: Text('Reclassificar por tema (OCR)'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'import_export',
+                        child: Text('Importar / Exportar'),
+                      ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'theme',
+                        child: Text(
+                          'Tema: ${switch (provider.themeMode) {
+                            ThemeMode.dark => 'Escuro',
+                            ThemeMode.light => 'Claro',
+                            _ => 'Auto',
+                          }}',
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'help',
+                        child: Text('Ajuda'),
+                      ),
+                    ],
                   ),
-                  tooltip: switch (provider.themeMode) {
-                    ThemeMode.dark => 'Tema escuro (tocar p/ claro)',
-                    ThemeMode.light => 'Tema claro (tocar p/ auto)',
-                    _ => 'Tema automático (tocar p/ escuro)',
-                  },
-                  onPressed: () => provider.toggleThemeMode(),
-                ),
               ],
             ),
       body: Column(
         children: [
           if (provider.hasSelection && !isManual)
             _buildSelectionBar(provider),
+          if (!isManual) _buildTagStrip(provider),
           Expanded(
             child: memes.isEmpty
                 ? Center(
@@ -744,6 +667,73 @@ class _FeedScreenState extends State<FeedScreen> {
       itemBuilder: (context, i) => _ReorderableTile(
         key: ValueKey(memes[i].id),
         meme: memes[i],
+      ),
+    );
+  }
+
+  /// Horizontal strip of tag/folder filter chips below the app bar.
+  Widget _buildTagStrip(MemeProvider provider) {
+    final hasContent =
+        provider.allTags.isNotEmpty || provider.activeFolder != null;
+    if (!hasContent) return const SizedBox.shrink();
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        children: [
+          if (provider.activeFolder != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: InputChip(
+                avatar: const Icon(Icons.folder, size: 16),
+                label: Text(provider.activeFolder!.name),
+                onDeleted: () => provider.openFolder(null),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: const Text('Todas'),
+              selected:
+                  provider.activeTags.isEmpty && provider.activeFolder == null,
+              onSelected: (_) {
+                provider.clearTags();
+                if (provider.activeFolder != null) {
+                  provider.openFolder(null);
+                }
+              },
+            ),
+          ),
+          if (provider.activeTags.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ActionChip(
+                avatar: const Icon(Icons.clear_all, size: 16),
+                label: const Text('Limpar'),
+                onPressed: provider.clearTags,
+              ),
+            ),
+          ...provider.allTags.map(
+            (t) => Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: FilterChip(
+                label: Text('$t (${provider.countMemesWithTag(t)})'),
+                selected: provider.isTagActive(t),
+                onSelected: (_) => provider.toggleTag(t),
+                showCheckmark: false,
+              ),
+            ),
+          ),
+          ActionChip(
+            avatar: const Icon(Icons.tune, size: 16),
+            label: const Text('Gerenciar'),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const TagsScreen()),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -979,48 +969,6 @@ class _MemeCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// Chip shown in the app bar when a smart folder is active.
-class _ActiveFolderChip extends StatelessWidget {
-  final SmartFolder folder;
-  final VoidCallback onClear;
-  const _ActiveFolderChip({required this.folder, required this.onClear});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final theme = Theme.of(context);
-    return Container(
-      margin: const EdgeInsets.only(right: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: colorScheme.secondaryContainer,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.folder, size: 14, color: colorScheme.onSecondaryContainer),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              folder.name,
-              style: theme.textTheme.labelSmall
-                  ?.copyWith(color: colorScheme.onSecondaryContainer),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 4),
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: onClear,
-            child: Icon(Icons.close, size: 14, color: colorScheme.onSecondaryContainer),
-          ),
-        ],
       ),
     );
   }

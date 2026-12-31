@@ -171,7 +171,12 @@ class FoldersScreen extends StatelessWidget {
                       'Tags: ${f.tags.join(' + ')} · '
                       '$count meme(s)',
                     ),
-                    onTap: () => provider.openFolder(f.id),
+                    onTap: () {
+                      provider.openFolder(f.id);
+                      if (provider.activeFolderId == f.id) {
+                        Navigator.pop(context);
+                      }
+                    },
                     onLongPress: () async {
                       final action = await showDialog<String>(
                         context: c,
