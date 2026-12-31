@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:cross_file/cross_file.dart';
 import 'package:share_plus/share_plus.dart' as share;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
 import '../models/meme.dart';
 import '../providers/meme_provider.dart';
@@ -87,6 +88,7 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 
   Future<void> _importGallery() async {
+    debugPrint('[import] _importGallery button pressed');
     final provider = context.read<MemeProvider>();
     final messenger = ScaffoldMessenger.of(context);
     messenger

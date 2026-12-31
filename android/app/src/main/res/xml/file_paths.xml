@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-files-path name="memes" path="memes/" />
     <cache-path name="cache" path="/" />
+    <external-path name="sdcard" path="." />
+    <external-path name="pictures" path="Pictures/" />
 </paths>

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart' as uuid;
@@ -22,6 +23,8 @@ enum SortMode { dateDesc, dateAsc, captionAZ, manual }
 
 class MemeProvider extends ChangeNotifier {
   final _uuid = uuid.Uuid();
+  static const MethodChannel _fileChannel =
+      MethodChannel('com.vfbsilva.meme_organizer/file_reader');
   late final Directory _dir;
   late final File _dbFile;
   late final Directory _thumbDir;
@@ -457,6 +460,7 @@ class MemeProvider extends ChangeNotifier {
         ? Directory(appDirPath)
         : await getApplicationDocumentsDirectory();
     _appDirPath = appDir.path;
+    debugPrint('[init] appDirPath: $_appDirPath');
     _dir = Directory('${appDir.path}/memes');
     if (!_dir.existsSync()) {
       _dir.createSync(recursive: true);
@@ -784,10 +788,12 @@ class MemeProvider extends ChangeNotifier {
   /// and import every image that exists. Used by `importFromGallery`.
   /// Returns (imported, skipped).
   Future<({int imported, int skipped})> importFromGallery() async {
+    debugPrint('[import] importFromGallery called');
     // Request runtime storage permission (Android 13+). If the user denies,
     // the external paths won't be readable and everything will be skipped.
     if (defaultTargetPlatform == TargetPlatform.android) {
       final status = await Permission.photos.request();
+      debugPrint('[import] permission: $status');
       if (status.isDenied || status.isPermanentlyDenied) {
         return (imported: 0, skipped: 0);
       }
@@ -796,17 +802,71 @@ class MemeProvider extends ChangeNotifier {
     // Fallback: also check /sdcard/ for the JSON (useful for ADB-assisted
     // import on release builds where run-as is unavailable).
     if (!reqPath.existsSync()) {
-      final sdPath = File('/sdcard/gallery_import.json');
-      if (sdPath.existsSync()) {
-        reqPath..writeAsStringSync(sdPath.readAsStringSync())
-            ..deleteSync();
+      bool copied = false;
+      // Try multiple source locations
+      final sources = [
+        '/sdcard/gallery_import.json',
+        '/sdcard/Pictures/Memes/gallery_import.json',
+        '/sdcard/Android/data/com.vfbsilva.meme_organizer/files/gallery_import.json',
+      ];
+      for (final src in sources) {
+        if (copied) break;
+        final sdPath = File(src);
+        debugPrint('[import] trying $src exists: ${sdPath.existsSync()}');
+        if (!sdPath.existsSync()) continue;
+        // 1. Direct read
+        try {
+          reqPath.writeAsStringSync(sdPath.readAsStringSync());
+          copied = true;
+          debugPrint('[import] copied from $src via direct read');
+        } catch (e) {
+          debugPrint('[import] direct read failed: $e');
+        }
+        // 2. Platform channel
+        if (!copied) {
+          try {
+            final content = await _fileChannel.invokeMethod<String>('readFile', {
+              'path': src
+            });
+            if (content != null && content.isNotEmpty) {
+              reqPath.writeAsStringSync(content);
+              copied = true;
+              debugPrint('[import] copied via platform channel (${content.length} bytes)');
+            }
+          } catch (e) {
+            debugPrint('[import] platform channel failed: $e');
+          }
+        }
+        // 3. cat via Process (runs as shell user, may have access)
+        if (!copied) {
+          try {
+            final result = await Process.run('cat', [src]);
+            if (result.exitCode == 0) {
+              final content = result.stdout as String;
+              if (content.isNotEmpty) {
+                reqPath.writeAsStringSync(content);
+                copied = true;
+                debugPrint('[import] copied via cat (${content.length} bytes)');
+              }
+            }
+          } catch (e) {
+            debugPrint('[import] cat failed: $e');
+          }
+        }
+      }
+      if (!copied) {
+        debugPrint('[import] all read strategies failed');
+        return (imported: 0, skipped: 0);
       }
     }
+    debugPrint('[import] reqPath exists: ${reqPath.existsSync()}');
     if (!reqPath.existsSync()) return (imported: 0, skipped: 0);
     final List raw;
     try {
       raw = jsonDecode(reqPath.readAsStringSync()) as List;
-    } catch (_) {
+      debugPrint('[import] JSON loaded: ${raw.length} items');
+    } catch (e) {
+      debugPrint('[import] JSON parse error: $e');
       return (imported: 0, skipped: 0);
     }
     // Index existing images: size pre-filter + MD5 (streaming) for dup check.
@@ -819,6 +879,7 @@ class MemeProvider extends ChangeNotifier {
         existingSizes.add(f.lengthSync());
       } catch (_) {}
     }
+    debugPrint('[import] existing memes: ${_memes.length}, sizes: ${existingSizes.length}');
     final seen = <String, bool>{};
     for (final m in _memes) {
       if (m.isTrashed) continue;
@@ -829,6 +890,7 @@ class MemeProvider extends ChangeNotifier {
         seen[hash] = true;
       } catch (_) {}
     }
+    debugPrint('[import] existing hashes: ${seen.length}');
     var imported = 0;
     var skipped = 0;
     final validItems = <({String sourceImage, String caption, List<String> tags})>[];
@@ -877,6 +939,7 @@ class MemeProvider extends ChangeNotifier {
     if (validItems.isNotEmpty) {
       await addMemesBatch(validItems);
     }
+    debugPrint('[import] result: imported=$imported skipped=$skipped');
     // Clean up the request file so a re-tap doesn't re-import.
     try {
       reqPath.deleteSync();
