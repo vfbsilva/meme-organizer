@@ -573,7 +573,20 @@ class MemeProvider extends ChangeNotifier {
       _existingThumbs.remove(m.id);
       _memes.removeWhere((x) => x.id == m.id);
     }
-    // Generate thumbnails for existing memes that don't have one
+    // Generate thumbnails for existing memes that don't have one.
+    // Ensure the thumbs directories exist (external storage dirs are not
+    // auto-created when the DB is loaded on a fresh app data wipe).
+    final thumbDirs = <String>{};
+    for (final m in _memes) {
+      if (m.isTrashed) continue;
+      final dir = p.dirname(m.thumbPath);
+      if (!thumbDirs.contains(dir)) {
+        thumbDirs.add(dir);
+        try {
+          Directory(dir).createSync(recursive: true);
+        } catch (_) {}
+      }
+    }
     _existingThumbs.clear();
     for (final m in _memes) {
       if (m.isTrashed) continue;
@@ -695,8 +708,8 @@ class MemeProvider extends ChangeNotifier {
       } catch (_) {
         // Non-fatal: notify after dispose is already guarded above.
       }
-    } catch (_) {
-      // Non-fatal: feed falls back to original image
+    } catch (e) {
+      debugPrint('[thumb] failed for $imagePath: $e');
     }
   }
 
@@ -1491,12 +1504,17 @@ class MemeProvider extends ChangeNotifier {
 /// Decodes, resizes and encodes a thumbnail. Runs inside [Isolate.run]
 /// (top-level so it's picklable). Returns true only if a file was written.
 bool _generateThumbnailWorker(String imagePath, String outPath, bool isPng) {
-  final data = img.decodeImage(File(imagePath).readAsBytesSync());
-  if (data == null) return false;
-  final thumb = img.copyResize(data, width: 400);
-  final bytes = isPng ? img.encodePng(thumb) : img.encodeJpg(thumb, quality: 80);
-  File(outPath).writeAsBytesSync(bytes);
-  return true;
+  try {
+    final data = img.decodeImage(File(imagePath).readAsBytesSync());
+    if (data == null) return false;
+    final thumb = img.copyResize(data, width: 400);
+    final bytes = isPng ? img.encodePng(thumb) : img.encodeJpg(thumb, quality: 80);
+    File(outPath).writeAsBytesSync(bytes);
+    return true;
+  } catch (e) {
+    debugPrint('[thumb-worker] failed for $imagePath: $e');
+    return false;
+  }
 }
 
 /// A group of memes whose image files share the same MD5 hash.
